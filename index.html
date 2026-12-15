@@ -49,7 +49,7 @@
   </head>
   <body>
     <canvas
-      aria-label="Hanamori. Defend the shrine. Move with WASD or drag. Select a pad to build, Space for a whirlwind, Q for sun strike. Enter starts a wave. F builds. L opens the six levels. Shift dashes. Escape pauses. Enter opens the game from the title. T opens styles and number keys 1 through 0 select a look."
+      aria-label="Hanamori. Defend the shrine. Move with WASD or drag. Select a pad to build, Space for a whirlwind, Q for sun strike. Enter starts a wave. F builds. L opens the six levels. Shift dashes. R summons Nine Tails. Spin when a red attack ring turns gold to counter. Escape pauses. Enter opens the game from the title. T opens styles and number keys 1 through 0 select a look."
     ></canvas>
     <script>
       "use strict";
@@ -108,7 +108,13 @@
           shake = 0,
           flash = 0;
         let gW, gH, viewW, viewH;
-        const proj = (x, y, z) => [U * 0.5 + (x - cx) * scale, V * 0.5 + ((z - cz) * S - y * C) * scale];
+        let cameraZoom = 1,
+          cameraDX = 0,
+          cameraDY = 0;
+        const proj = (x, y, z) => [
+          U * 0.5 + cameraDX + (x - cx) * scale * cameraZoom,
+          V * 0.5 + cameraDY + ((z - cz) * S - y * C) * scale * cameraZoom,
+        ];
         function prog(vs, fs) {
           const p = gl.createProgram();
           for (let [kind, src] of [
@@ -296,6 +302,11 @@ float fb(vec2 p){return .54*n2(p)+.29*n2(p*2.13+8.)+.17*n2(p*5.17);}
  }
  lit*=ao;
  if(m==10||m==2)lit=albedo;
+ if(m==18){
+   float f=.5+.5*sin(5.*P.y+6.*P.x+3.*P.z-10.*tm);
+   lit=albedo*(.61+.33*face+.065*f)+vec3(.013,.039,.053);
+   lit+=vec3(.27,.53,.48)*rim*rim;
+ }
  if(m==12)lit=mix(lit,vec3(.75,.902,.872),.72);
  if(role==13||role==14){
    lit*=.84+.177*smoothstep(.0,.39,dot(N,V));
@@ -534,10 +545,10 @@ void main(){
         const finish = prog(
           fullVS,
           `
-uniform sampler2D pic,bloom;uniform vec2 shift,dx;uniform float flash;
+uniform sampler2D pic,bloom;uniform vec2 shift,dx;uniform float flash;uniform vec4 tracking;
 in vec2 uv;out vec4 o;
 void main(){
- vec2 q=uv*2.-1.,p=uv+shift;
+ vec2 q=uv*2.-1.,p=(uv-.5-tracking.xy)/tracking.z+.5+shift;
  vec3 c=texture(pic,p).rgb;
  float blur=smoothstep(.67,1.23,-q.y+.22*q.x*q.x);
  vec2 d=dx*(.59+blur*3.72);
@@ -552,6 +563,8 @@ void main(){
  }
  c+=texture(bloom,p).rgb*vec3(.067,.064,.047);
  ${style.grade}
+ c*=1.-tracking.w*.26*smoothstep(.021,1.418,dot(q,q));
+ c+=tracking.w*vec3(.009,.06,.058)*smoothstep(.44,1.4,dot(q,q));
  c+=flash*vec3(.5,.035,.01)*smoothstep(.2,1.45,dot(q,q));
  ivec2 extent=textureSize(pic,0);
  o=vec4(c,texelFetch(pic,clamp(ivec2(p*vec2(extent)),ivec2(0),extent-1),0).a);
@@ -1231,7 +1244,13 @@ void main(){
           sample(atelier.scene, artCanvas.t);
           gl.uniform2f(atelier.res, gW, gH);
           gl.uniform2f(atelier.kick, artX, artY);
-          gl.uniform4f(atelier.worldSpan, cx, -cz * S, viewW, viewH);
+          gl.uniform4f(
+            atelier.worldSpan,
+            cx - ((cameraDX / U) * viewW) / cameraZoom,
+            -cz * S + ((cameraDY / V) * viewH) / cameraZoom,
+            viewW / cameraZoom,
+            viewH / cameraZoom,
+          );
           gl.uniform1f(atelier.sec, clock);
           gl.uniform1i(atelier.mode, styleIndex);
           gl.uniform1i(atelier.oldMode, artPrev);
@@ -2826,6 +2845,7 @@ void main(){
           sample(finish.bloom, down.t, 1);
           gl.uniform2f(finish.dx, 1 / gW, 1 / gH);
           gl.uniform2f(finish.shift, driftX, driftY);
+          gl.uniform4f(finish.tracking, cameraDX / U, -cameraDY / V, cameraZoom, duel.zoom);
           gl.uniform1f(finish.flash, flash);
           full();
           artX = driftX;
@@ -2935,6 +2955,55 @@ void main(){
   a=(exp(-t*4.)+.76*exp(-t*16.))*(1.-q.y*q.y)*(.73+.47*n2(vec2(q.x*24.,q.y*3.-life*12.)));
   c=mix(c,vec3(1.,1.,.8),exp(-13.*t));
  }
+ // Ritual floor. The outside rim is the hit boundary, the inside line the cast clock.
+ if(kind==10||kind==11){
+    float r=d*1.09;
+    float u=atan(q.x,q.y+1.e-6)/6.2831853+.5;
+    float inner=kind==11?.38142:.0;
+    float p=max(.003,px);
+    float edge=1.-smoothstep(.018,.033+p,abs(r-.975));
+    if(kind==11)edge=max(edge,1.-smoothstep(.008,.023+p,abs(r-inner)));
+    float f=smoothstep(inner,inner+p,r)*(1.-smoothstep(1.-p,1.,r));
+    float run=abs(r-mix(inner,.946,life));
+    float teeth=abs(fract(24.*(u+life*.09))-.5);
+    float mark=step(.379,teeth)*smoothstep(.791,.804,r)*(1.-smoothstep(.91,.92,r));
+    float diamond=abs(fract((u-life*.12)*8.)-.5)*.56+abs(r-.713);
+    float ornament=1.-smoothstep(.009,.019+p,abs(diamond-.058));
+    float fill=1.-smoothstep(.0,.029+p,run);
+    float wire=max(ornament,max(mark,1.-smoothstep(.002,p+.008,abs(r-.763))));
+    float clockEdge=step(u,life)*smoothstep(.857,.866,r)*step(r,.93);
+    float lines=max(max(fill,edge),max(clockEdge,wire*.86));
+    a=f*(.34+.22*life+.135*sin(9.*life)*sin(9.*life)+lines);
+    c=mix(mix(vec3(.376,.008,.073),vec3(1.,.14,.07),.37+.48*life),c,lines);
+    c+=vec3(.35,.27,.14)*(fill+edge)*life;
+ }
+ if(kind==12){
+   float u=atan(q.x,q.y+1.e-6),v=d*1.06;
+   float h=n2(vec2(sin(u*7.-life*3.)*5.,v*7.+life*6.));
+   float w=v-.57-.091*sin(5.*u+3.*v-life*6.);
+   float rail=exp(-39.*abs(w))+.5*exp(-79.*abs(w-.078));
+   float curl=fract(u*1.59155+.9*v-life);
+   a=(rail+(.69+.35*h)*exp(-8.*abs(w))*smoothstep(0.,.72,curl))*(1.-life);
+   c=mix(c,vec3(.88,1.,1.),rail*.68);
+ }
+ if(kind==13){
+    float r=d*1.1;
+    float u=atan(q.x,q.y+1.e-6);
+    float l=abs(cos(u*8.));
+    float diamond=abs(r-.68)+abs(fract(u*1.27324+.5)-.5)*.25;
+    a=.57*exp(-84.*abs(r-.88))+.58*exp(-87.*abs(r-.57))+
+       .56*exp(-159.*abs(diamond-.066))+.68*exp(-96.*abs(r-.76))*step(.42,l);
+    a+=.7*exp(-72.*abs(r-.382-.13*cos(5.*u)));
+    c+=.31*a;
+ }
+ if(kind==14){
+    float u=atan(q.x,q.y+1.e-6);
+    float r=d*(.9+.22*cos(9.*u+1.71*sin(3.*u)));
+    float ray=pow(max(0.,cos(9.*u+sin(u*3.)*.91)),5.);
+    a=max(0.,1.-d)*(.18+ray*.6)+.73*exp(-26.*abs(r-.37-life*.48));
+    c+=.38*ray;
+ }
+
  if(kind==9){a=1.-smoothstep(1.-px,1.,abs(q.x)+abs(q.y));}
  o=vec4(c,clamp(a*tint.a,0.,1.));
 }`,
@@ -3293,276 +3362,282 @@ void main(){
               ball(X, 0.059 + u, Z + 0.051, 0.153, 0.043, 0.237, 0xaa7234);
               box(X, 0.156 + u, Z + 0.121, 0.267, 0.065, 0.084, 0xceba94, 0, 0, q * 0.19);
             }
-            local(0, 0.264 + bob, 0.094 * run, -0.29 * cut, 1, () =>
-              nod(0.065 + 0.17 * run + 0.199 * leap, () => {
-                put("cloak", 0, 0, -0.176, 1, 1, 1, blackSilk);
-                for (let j = 0; j < 19; j++) {
-                  let b = (j * T) / 19,
-                    f = cos(b),
-                    g = sin(b),
-                    v = 0.108 * run * sin(p.gait + 2 * b) + 0.047 * cos(b * 3 + t * 5);
-                  rod(
-                    g * 0.314,
-                    0.868,
-                    -0.07 + f * 0.224,
-                    g * 0.604,
-                    0.082 + v,
-                    f * 0.487 - 0.132,
-                    0.095,
-                    j % 3 === 0 ? 0x314455 : steel,
-                    0,
-                    "urn",
-                  );
-                  box(
-                    0.591 * g,
-                    0.154 + v,
-                    0.488 * f - 0.143,
-                    0.214,
-                    0.049,
-                    0.074,
-                    j % 3 ? 0x906039 : trim,
-                    1,
-                    b,
-                    -0.36,
-                  );
-                  if (j % 2 === 0)
-                    box(0.541 * g, 0.308 + v, 0.471 * f - 0.119, 0.064, 0.078, 0.052, trim, 0, b, -0.41, 0.785);
-                }
-                for (let i of [-1, 1]) {
-                  rod(
-                    0.315 * i,
-                    1.279,
-                    0.183,
-                    -0.084 * i,
-                    0.81,
-                    0.282,
-                    0.06,
-                    i > 0 ? 0xe8d2ac : 0x925d33,
-                    0,
-                    "urn",
-                  );
-                  for (let j = 0; j < 3; j++) {
-                    let X = i * (0.426 + j * 0.046);
-                    box(
-                      X,
-                      1.27 - j * 0.092,
-                      0.002,
-                      0.331,
-                      0.14,
-                      0.548,
-                      j ? blackSilk : 0x703121,
+            local(
+              0,
+              0.264 + bob + (p.form === 2 ? 0.104 * cut : 0),
+              0.094 * run + 0.17 * cut,
+              (p.form === 1 ? 0.46 : -0.548) * cut,
+              1,
+              () =>
+                nod(0.065 + 0.17 * run + 0.199 * leap + 0.09 * cut - (0.38 * max(0, duel.hurt)) / 0.38, () => {
+                  put("cloak", 0, 0, -0.176, 1, 1, 1, blackSilk);
+                  for (let j = 0; j < 19; j++) {
+                    let b = (j * T) / 19,
+                      f = cos(b),
+                      g = sin(b),
+                      v = 0.108 * run * sin(p.gait + 2 * b) + 0.047 * cos(b * 3 + t * 5);
+                    rod(
+                      g * 0.314,
+                      0.868,
+                      -0.07 + f * 0.224,
+                      g * 0.604,
+                      0.082 + v,
+                      f * 0.487 - 0.132,
+                      0.095,
+                      j % 3 === 0 ? 0x314455 : steel,
                       0,
-                      0,
-                      0,
-                      -i * 0.36,
+                      "urn",
                     );
                     box(
-                      X,
-                      1.32 - j * 0.092,
-                      0.002,
-                      0.336,
-                      0.037,
-                      0.56,
-                      j !== 1 ? trim : marker,
+                      0.591 * g,
+                      0.154 + v,
+                      0.488 * f - 0.143,
+                      0.214,
+                      0.049,
+                      0.074,
+                      j % 3 ? 0x906039 : trim,
                       1,
-                      0,
-                      0,
-                      -i * 0.36,
+                      b,
+                      -0.36,
                     );
+                    if (j % 2 === 0)
+                      box(0.541 * g, 0.308 + v, 0.471 * f - 0.119, 0.064, 0.078, 0.052, trim, 0, b, -0.41, 0.785);
                   }
-                  let elbow = [0.545 * i, 0.927, 0.075 - 0.127 * i * run * beat],
-                    wrist = [
-                      i * (0.479 + 0.129 * cut),
-                      0.741 + 0.205 * cut + 0.088 * i,
-                      0.317 + 0.097 * -i + cut * 0.139,
-                    ];
-                  rod(i * 0.39, 1.19, -0.036, ...elbow, 0.225, steel, 0, "urn");
-                  rod(...elbow, ...wrist, 0.141, 0x36262a);
-                  ball(...wrist, 0.119, 0.122, 0.131, blackSilk);
-                  for (let j = 0; j < 4; j++) {
-                    let k = 0.152 * j + 0.193;
-                    ball(
-                      ...wrist.map((e, n) => mix(elbow[n], e, k)),
-                      0.148,
-                      0.084,
-                      0.144,
-                      j === 3 ? trim : j === 0 ? cord : steel,
+                  for (let i of [-1, 1]) {
+                    rod(
+                      0.315 * i,
+                      1.279,
+                      0.183,
+                      -0.084 * i,
+                      0.81,
+                      0.282,
+                      0.06,
+                      i > 0 ? 0xe8d2ac : 0x925d33,
                       0,
-                      0,
-                      -0.78,
+                      "urn",
                     );
-                  }
-                  if (i === -1) {
-                    let yaw = slash > 0 ? -1.82 + slash * 3.65 : -1.69;
-                    local(...wrist, yaw, 1, () =>
-                      nod(-0.223 - 0.195 * slash, () => {
-                        rod(0, 0, -0.465, 0, 0, 0.236, 0.041, 0x392326);
-                        for (let j = -4; j <= 1; j++)
-                          cyl(0, 0, j * 0.082, 0.048, 0.025, trim, 1, "pole", 0, PI * 0.5);
-                        cyl(0, 0, 0.239, 0.159, 0.052, trim, 1, "cyl", 0, PI * 0.5);
-                        for (let j = 0; j < 7; j++) {
-                          let q = j / 7,
-                            h = 0.149 * q * q;
-                          box(
-                            0,
-                            h,
-                            0.34 + 0.216 * j,
-                            0.039,
-                            0.102 * (1 - 0.37 * q),
-                            0.24,
-                            0x92bfcc,
-                            1,
-                            0,
-                            -0.259 * q,
-                          );
-                          box(0, h + 0.039, 0.34 + 0.216 * j, 0.038, 0.029, 0.237, 0xfffae8, 10, 0, -0.259 * q);
-                        }
-                        rod(0, 0.111, 1.74, 0, 0.216, 1.968, 0.044, iv, 10, "peak");
-                      }),
-                    );
-                  }
-                }
-                cyl(0, 0.751, -0.04, 0.406, 0.177, 0x80432a);
-                cyl(0, 0.759, -0.035, 0.417, 0.076, red);
-                for (let j of [-1, 1]) cyl(0, 0.75 + j * 0.089, -0.041, 0.416, 0.031, trim, 1);
-                box(0, 0.756, 0.391, 0.167, 0.168, 0.052, trim, 1, 0, 0, 0.785);
-                box(0, 0.756, 0.423, 0.09, 0.093, 0.049, 0x75281b, 0, 0, 0, 0.785);
-                // Lacquered fox mask tied over the hood.
-                local(0, 1.787, 0.027, -0.12 + 0.059 * sin(t * 2.5), 1.036, () =>
-                  nod(-0.507 + 0.074 * run, () => {
-                    ball(0, 0.015, -0.139, 0.558, 0.511, 0.502, fur);
-                    for (let j = 0; j < 15; j++) {
-                      let b = (j * T) / 15,
-                        r = sin(b),
-                        f = cos(b),
-                        u = 0.041 * sin(4 * t + j);
-                      rod(
-                        r * 0.426,
-                        f * 0.315,
-                        -0.014,
-                        r * (0.64 + 0.071 * cos(j)),
-                        0.52 * f - 0.085,
-                        -0.52 + u,
-                        0.164,
-                        j % 2 ? blackSilk : steel,
+                    for (let j = 0; j < 3; j++) {
+                      let X = i * (0.426 + j * 0.046);
+                      box(
+                        X,
+                        1.27 - j * 0.092,
+                        0.002,
+                        0.331,
+                        0.14,
+                        0.548,
+                        j ? blackSilk : 0x703121,
                         0,
-                        "peak",
+                        0,
+                        0,
+                        -i * 0.36,
+                      );
+                      box(
+                        X,
+                        1.32 - j * 0.092,
+                        0.002,
+                        0.336,
+                        0.037,
+                        0.56,
+                        j !== 1 ? trim : marker,
+                        1,
+                        0,
+                        0,
+                        -i * 0.36,
                       );
                     }
-                    for (let i of [-1, 1]) {
-                      rod(0.39 * i, 0.117, 0.163, 0.563 * i, -0.484, -0.131, 0.131, blackSilk, 0, "peak");
-                      let angle = -i * 0.43;
-                      put("kitsuneEar", i * 0.29, 0.187, -0.018, 0.921, 0.968, 0.83, iv, 0, 0, -0.163, angle);
-                      put("kitsuneEar", i * 0.304, 0.239, 0.057, 0.668, 0.763, 0.67, red, 0, 0, -0.091, angle);
-                      put(
-                        "kitsuneEar",
-                        i * 0.312,
-                        0.299,
-                        0.101,
-                        0.353,
-                        0.579,
-                        0.5,
-                        0x67221c,
-                        0,
-                        0,
-                        -0.065,
-                        angle,
-                      );
-                      ball(i * 0.546, 0.187, -0.036, 0.069, 0.081, 0.085, trim, 1);
-                      rod(i * 0.533, 0.156, -0.023, i * 0.643, -0.363, 0.028, 0.036, cord);
-                      cyl(i * 0.653, -0.412, 0.03, 0.05, 0.072, trim, 1);
-                      rod(
-                        i * 0.643,
-                        -0.441,
-                        0.028,
-                        i * (0.65 + 0.05 * sin(6 * t)),
-                        -0.669,
-                        -0.016,
-                        0.057,
-                        marker,
-                        0,
-                        "urn",
-                      );
-                    }
-                    put("mask", 0, 0, 0, 1, 1, 1, iv);
-                    ball(0, -0.293, 0.422, 0.157, 0.147, 0.12, iv);
-                    ball(0, -0.311, 0.527, 0.078, 0.053, 0.037, 0x241d1f);
-                    for (let i of [-1, 1]) {
-                      let blink = 1 - 0.918 * max(0, cos(1.966 * t)) ** 180;
-                      ball(i * 0.24, -0.053, 0.456, 0.187, 0.079, 0.037, red, 0, i * 0.416, 0, i * 0.342);
+                    let elbow = [0.545 * i, 0.927, 0.075 - 0.127 * i * run * beat],
+                      wrist = [
+                        i * (0.479 + 0.129 * cut),
+                        0.741 + 0.205 * cut + 0.088 * i,
+                        0.317 + 0.097 * -i + cut * 0.139,
+                      ];
+                    rod(i * 0.39, 1.19, -0.036, ...elbow, 0.225, steel, 0, "urn");
+                    rod(...elbow, ...wrist, 0.141, 0x36262a);
+                    ball(...wrist, 0.119, 0.122, 0.131, blackSilk);
+                    for (let j = 0; j < 4; j++) {
+                      let k = 0.152 * j + 0.193;
                       ball(
-                        i * 0.239,
-                        -0.055,
-                        0.474,
-                        0.151,
-                        0.052 * blink,
-                        0.034,
-                        0x17171d,
+                        ...wrist.map((e, n) => mix(elbow[n], e, k)),
+                        0.148,
+                        0.084,
+                        0.144,
+                        j === 3 ? trim : j === 0 ? cord : steel,
                         0,
-                        i * 0.416,
                         0,
-                        i * 0.317,
+                        -0.78,
                       );
-                      ball(i * 0.198, -0.068, 0.519, 0.032, 0.036 * blink, 0.014, 0xffb735, 10);
-                      rod(i * 0.081, 0.087, 0.488, i * 0.345, 0.259, 0.341, 0.044, red, 0, "peak");
-                      rod(i * 0.37, -0.014, 0.393, i * 0.489, 0.132, 0.231, 0.054, marker, 0, "peak");
-                      for (let j = 0; j < 2; j++)
+                    }
+                    if (i === -1) {
+                      let yaw = slash > 0 ? (p.form === 1 ? 1.66 - slash * 3.43 : -1.82 + slash * 3.65) : -1.69;
+                      local(...wrist, yaw, 1, () =>
+                        nod(-0.223 - 0.195 * slash - (p.form === 2 ? 0.78 * slash : 0), () => {
+                          rod(0, 0, -0.465, 0, 0, 0.236, 0.041, 0x392326);
+                          for (let j = -4; j <= 1; j++)
+                            cyl(0, 0, j * 0.082, 0.048, 0.025, trim, 1, "pole", 0, PI * 0.5);
+                          cyl(0, 0, 0.239, 0.159, 0.052, trim, 1, "cyl", 0, PI * 0.5);
+                          for (let j = 0; j < 7; j++) {
+                            let q = j / 7,
+                              h = 0.149 * q * q;
+                            box(
+                              0,
+                              h,
+                              0.34 + 0.216 * j,
+                              0.039,
+                              0.102 * (1 - 0.37 * q),
+                              0.24,
+                              0x92bfcc,
+                              1,
+                              0,
+                              -0.259 * q,
+                            );
+                            box(0, h + 0.039, 0.34 + 0.216 * j, 0.038, 0.029, 0.237, 0xfffae8, 10, 0, -0.259 * q);
+                          }
+                          rod(0, 0.111, 1.74, 0, 0.216, 1.968, 0.044, iv, 10, "peak");
+                        }),
+                      );
+                    }
+                  }
+                  cyl(0, 0.751, -0.04, 0.406, 0.177, 0x80432a);
+                  cyl(0, 0.759, -0.035, 0.417, 0.076, red);
+                  for (let j of [-1, 1]) cyl(0, 0.75 + j * 0.089, -0.041, 0.416, 0.031, trim, 1);
+                  box(0, 0.756, 0.391, 0.167, 0.168, 0.052, trim, 1, 0, 0, 0.785);
+                  box(0, 0.756, 0.423, 0.09, 0.093, 0.049, 0x75281b, 0, 0, 0, 0.785);
+                  // Lacquered fox mask tied over the hood.
+                  local(0, 1.787, 0.027, -0.12 + 0.059 * sin(t * 2.5), 1.036, () =>
+                    nod(-0.507 + 0.074 * run, () => {
+                      ball(0, 0.015, -0.139, 0.558, 0.511, 0.502, fur);
+                      for (let j = 0; j < 15; j++) {
+                        let b = (j * T) / 15,
+                          r = sin(b),
+                          f = cos(b),
+                          u = 0.041 * sin(4 * t + j);
                         rod(
-                          i * (0.242 - j * 0.068),
-                          -0.219 - j * 0.065,
-                          0.457,
-                          i * (0.487 - j * 0.07),
-                          -0.135 - j * 0.09,
-                          0.264,
-                          0.041 - j * 0.009,
-                          red,
+                          r * 0.426,
+                          f * 0.315,
+                          -0.014,
+                          r * (0.64 + 0.071 * cos(j)),
+                          0.52 * f - 0.085,
+                          -0.52 + u,
+                          0.164,
+                          j % 2 ? blackSilk : steel,
                           0,
                           "peak",
                         );
+                      }
+                      for (let i of [-1, 1]) {
+                        rod(0.39 * i, 0.117, 0.163, 0.563 * i, -0.484, -0.131, 0.131, blackSilk, 0, "peak");
+                        let angle = -i * 0.43;
+                        put("kitsuneEar", i * 0.29, 0.187, -0.018, 0.921, 0.968, 0.83, iv, 0, 0, -0.163, angle);
+                        put("kitsuneEar", i * 0.304, 0.239, 0.057, 0.668, 0.763, 0.67, red, 0, 0, -0.091, angle);
+                        put(
+                          "kitsuneEar",
+                          i * 0.312,
+                          0.299,
+                          0.101,
+                          0.353,
+                          0.579,
+                          0.5,
+                          0x67221c,
+                          0,
+                          0,
+                          -0.065,
+                          angle,
+                        );
+                        ball(i * 0.546, 0.187, -0.036, 0.069, 0.081, 0.085, trim, 1);
+                        rod(i * 0.533, 0.156, -0.023, i * 0.643, -0.363, 0.028, 0.036, cord);
+                        cyl(i * 0.653, -0.412, 0.03, 0.05, 0.072, trim, 1);
+                        rod(
+                          i * 0.643,
+                          -0.441,
+                          0.028,
+                          i * (0.65 + 0.05 * sin(6 * t)),
+                          -0.669,
+                          -0.016,
+                          0.057,
+                          marker,
+                          0,
+                          "urn",
+                        );
+                      }
+                      put("mask", 0, 0, 0, 1, 1, 1, iv);
+                      ball(0, -0.293, 0.422, 0.157, 0.147, 0.12, iv);
+                      ball(0, -0.311, 0.527, 0.078, 0.053, 0.037, 0x241d1f);
+                      for (let i of [-1, 1]) {
+                        let blink = 1 - 0.918 * max(0, cos(1.966 * t)) ** 180;
+                        ball(i * 0.24, -0.053, 0.456, 0.187, 0.079, 0.037, red, 0, i * 0.416, 0, i * 0.342);
+                        ball(
+                          i * 0.239,
+                          -0.055,
+                          0.474,
+                          0.151,
+                          0.052 * blink,
+                          0.034,
+                          0x17171d,
+                          0,
+                          i * 0.416,
+                          0,
+                          i * 0.317,
+                        );
+                        ball(i * 0.198, -0.068, 0.519, 0.032, 0.036 * blink, 0.014, 0xffb735, 10);
+                        rod(i * 0.081, 0.087, 0.488, i * 0.345, 0.259, 0.341, 0.044, red, 0, "peak");
+                        rod(i * 0.37, -0.014, 0.393, i * 0.489, 0.132, 0.231, 0.054, marker, 0, "peak");
+                        for (let j = 0; j < 2; j++)
+                          rod(
+                            i * (0.242 - j * 0.068),
+                            -0.219 - j * 0.065,
+                            0.457,
+                            i * (0.487 - j * 0.07),
+                            -0.135 - j * 0.09,
+                            0.264,
+                            0.041 - j * 0.009,
+                            red,
+                            0,
+                            "peak",
+                          );
+                      }
+                      box(0, 0.236, 0.42, 0.161, 0.155, 0.025, red, 0, 0, -0.54, 0.785);
+                      box(0, 0.24, 0.441, 0.067, 0.066, 0.025, trim, 1, 0, -0.54, 0.785);
+                    }),
+                  );
+                  // The folds change width along the cloth and turn as the wind catches the tips.
+                  ball(0, 1.344, -0.013, 0.533, 0.162, 0.469, cord);
+                  ball(0, 1.387, -0.01, 0.508, 0.108, 0.501, marker, 0, 0, 0, -0.113);
+                  ball(0.377, 1.372, -0.312, 0.186, 0.146, 0.172, red);
+                  for (let k of [-1, 1]) {
+                    let last = [0.334, 1.348, -0.243];
+                    for (let j = 1; j <= 26; j++) {
+                      let u = j / 26,
+                        d = 5.41 * t - 7.44 * u + k * 0.36;
+                      let X = 0.334 + u * (1.31 + 0.34 * k - 0.84 * run) + 0.082 * sin(4 * t - u * 6) * u;
+                      let Y = 1.348 + (0.19 + 0.216 * k) * u + 0.174 * sin(d) * u - 0.66 * u * u * (1 - run);
+                      let Z = -0.243 - u * (0.974 + run * 1.27 + leap * 0.42) + 0.174 * cos(d) * u;
+                      const dx = X - last[0],
+                        dy = Y - last[1],
+                        dz = Z - last[2],
+                        l = hypot(dx, dy, dz),
+                        a = atan2(dx, dz),
+                        tilt = -atan2(dy, hypot(dx, dz));
+                      let w = (k === 1 ? 0.258 : 0.138) * (1 - 0.7 * u ** 5);
+                      let xx = X - dx * 0.5,
+                        yy = Y - dy * 0.5,
+                        zz = Z - dz * 0.5;
+                      box(
+                        xx,
+                        yy,
+                        zz,
+                        0.045,
+                        w,
+                        l + 0.034,
+                        j === 22 ? trim : k === 1 ? marker : cord,
+                        0,
+                        a,
+                        tilt,
+                        0.55 * cos(d),
+                      );
+                      last = [X, Y, Z];
                     }
-                    box(0, 0.236, 0.42, 0.161, 0.155, 0.025, red, 0, 0, -0.54, 0.785);
-                    box(0, 0.24, 0.441, 0.067, 0.066, 0.025, trim, 1, 0, -0.54, 0.785);
-                  }),
-                );
-                // The folds change width along the cloth and turn as the wind catches the tips.
-                ball(0, 1.344, -0.013, 0.533, 0.162, 0.469, cord);
-                ball(0, 1.387, -0.01, 0.508, 0.108, 0.501, marker, 0, 0, 0, -0.113);
-                ball(0.377, 1.372, -0.312, 0.186, 0.146, 0.172, red);
-                for (let k of [-1, 1]) {
-                  let last = [0.334, 1.348, -0.243];
-                  for (let j = 1; j <= 26; j++) {
-                    let u = j / 26,
-                      d = 5.41 * t - 7.44 * u + k * 0.36;
-                    let X = 0.334 + u * (1.31 + 0.34 * k - 0.84 * run) + 0.082 * sin(4 * t - u * 6) * u;
-                    let Y = 1.348 + (0.19 + 0.216 * k) * u + 0.174 * sin(d) * u - 0.66 * u * u * (1 - run);
-                    let Z = -0.243 - u * (0.974 + run * 1.27 + leap * 0.42) + 0.174 * cos(d) * u;
-                    const dx = X - last[0],
-                      dy = Y - last[1],
-                      dz = Z - last[2],
-                      l = hypot(dx, dy, dz),
-                      a = atan2(dx, dz),
-                      tilt = -atan2(dy, hypot(dx, dz));
-                    let w = (k === 1 ? 0.258 : 0.138) * (1 - 0.7 * u ** 5);
-                    let xx = X - dx * 0.5,
-                      yy = Y - dy * 0.5,
-                      zz = Z - dz * 0.5;
-                    box(
-                      xx,
-                      yy,
-                      zz,
-                      0.045,
-                      w,
-                      l + 0.034,
-                      j === 22 ? trim : k === 1 ? marker : cord,
-                      0,
-                      a,
-                      tilt,
-                      0.55 * cos(d),
-                    );
-                    last = [X, Y, Z];
                   }
-                }
-              }),
+                }),
             );
           });
           layer = 0;
@@ -3582,146 +3657,150 @@ void main(){
             s = e.size * (e.kind > 1 ? 1 : 0.934);
           shade(x, z, 0.79 * s, y);
           whiteHit = e.hit * 0.47;
-          local(x, y + 0.03 + abs(v) * 0.074 * s, z, e.a, s, () => {
-            let shell = e.healer ? 0x156456 : boss ? 0x351d2f : heavy ? 0x322931 : swift ? 0x87251d : 0x201b29;
-            for (let i of [-1, 1]) {
-              ball(
-                0.151 * i,
-                0.11 + max(0, 0.12 * i * v),
-                0.177 * v * i,
-                0.137,
-                0.116,
-                0.167,
-                ink,
-                0,
-                0,
-                0,
-                0,
-                "gem",
-              );
-              ball(0.322 * i, 0.412, 0.074 - v * i * 0.146, 0.135, 0.171, 0.147, shell, 0, 0, 0, 0, "gem");
-            }
-            cyl(0, 0.374, 0, 0.29, 0.39, 0x351b31, 0, "urn");
-            cyl(0, 0.39, 0, 0.309, 0.09, boss ? gold : 0xb52c19);
-            ball(0, 0.771, 0, 0.426, 0.424, 0.396, shell);
-            for (let i of [-1, 1]) {
-              rod(i * 0.25, 0.805, -0.12, i * 0.59, 0.959, -0.235, 0.122, boss ? gold : shell, 0, "peak");
-              ball(
-                i * 0.255,
-                0.904,
-                0.317,
-                0.153,
-                0.048,
-                0.065,
-                e.healer ? cyan : boss ? gold : 0x831536,
-                0,
-                i * 0.5,
-                0,
-                i * 0.38,
-              );
-              if (!swift) rod(i * 0.351, 0.713, -0.1, i * 0.542, 0.583, -0.43, 0.119, 0xc42c2b, 0, "peak");
-              rod(i * 0.087, 0.483, 0.412, i * 0.121, 0.625, 0.487, 0.048, ivory, 0, "peak");
-              if (swift)
-                for (let j = 0; j < 4; j++)
+          let castPose = duel.seal?.source === e ? sin((PI * 0.88 * duel.seal.age) / duel.seal.duration) : 0;
+          local(x, y + 0.03 + abs(v) * 0.074 * s + 0.124 * castPose * s - 0.147 * e.hit, z, e.a, s, () =>
+            nod((e.broken > 0 ? 0.62 : 0) - 0.32 * e.hit - 0.26 * castPose, () => {
+              let shell = e.healer ? 0x156456 : boss ? 0x351d2f : heavy ? 0x322931 : swift ? 0x87251d : 0x201b29;
+              for (let i of [-1, 1]) {
+                ball(
+                  0.151 * i,
+                  0.11 + max(0, 0.12 * i * v),
+                  0.177 * v * i,
+                  0.137,
+                  0.116,
+                  0.167,
+                  ink,
+                  0,
+                  0,
+                  0,
+                  0,
+                  "gem",
+                );
+                ball(0.322 * i, 0.412, 0.074 - v * i * 0.146, 0.135, 0.171, 0.147, shell, 0, 0, 0, 0, "gem");
+              }
+              cyl(0, 0.374, 0, 0.29, 0.39, 0x351b31, 0, "urn");
+              cyl(0, 0.39, 0, 0.309, 0.09, boss ? gold : 0xb52c19);
+              ball(0, 0.771, 0, 0.426, 0.424, 0.396, shell);
+              for (let i of [-1, 1]) {
+                rod(i * 0.25, 0.805, -0.12, i * 0.59, 0.959, -0.235, 0.122, boss ? gold : shell, 0, "peak");
+                ball(
+                  i * 0.255,
+                  0.904,
+                  0.317,
+                  0.153,
+                  0.048,
+                  0.065,
+                  e.healer ? cyan : boss ? gold : 0x831536,
+                  0,
+                  i * 0.5,
+                  0,
+                  i * 0.38,
+                );
+                if (!swift) rod(i * 0.351, 0.713, -0.1, i * 0.542, 0.583, -0.43, 0.119, 0xc42c2b, 0, "peak");
+                rod(i * 0.087, 0.483, 0.412, i * 0.121, 0.625, 0.487, 0.048, ivory, 0, "peak");
+                if (swift)
+                  for (let j = 0; j < 4; j++)
+                    rod(
+                      0.13 * i,
+                      0.87 - j * 0.073,
+                      -0.195,
+                      i * (0.49 + j * 0.097),
+                      1.14 - j * 0.125 + 0.056 * v,
+                      -0.624,
+                      0.087,
+                      j % 2 ? gold : 0xa5351b,
+                      0,
+                      "peak",
+                    );
+              }
+              cyl(0, 0.503, 0, 0.357, 0.114, e.healer ? cyan : boss ? 0xcf164a : swift ? 0xffbd37 : 0xb5311b);
+              if (!heavy && !boss) {
+                for (let j = -2; j <= 2; j++) {
                   rod(
-                    0.13 * i,
-                    0.87 - j * 0.073,
-                    -0.195,
-                    i * (0.49 + j * 0.097),
-                    1.14 - j * 0.125 + 0.056 * v,
-                    -0.624,
-                    0.087,
-                    j % 2 ? gold : 0xa5351b,
+                    0.089 * j,
+                    1.056,
+                    -0.093,
+                    0.153 * j,
+                    1.332 - 0.066 * abs(j),
+                    -0.21,
+                    0.127,
+                    e.healer ? 0xa8ffff : j % 2 ? 0x211e2a : 0x4f2330,
                     0,
                     "peak",
                   );
-            }
-            cyl(0, 0.503, 0, 0.357, 0.114, e.healer ? cyan : boss ? 0xcf164a : swift ? 0xffbd37 : 0xb5311b);
-            if (!heavy && !boss) {
-              for (let j = -2; j <= 2; j++) {
-                rod(
-                  0.089 * j,
-                  1.056,
-                  -0.093,
-                  0.153 * j,
-                  1.332 - 0.066 * abs(j),
-                  -0.21,
-                  0.127,
-                  e.healer ? 0xa8ffff : j % 2 ? 0x211e2a : 0x4f2330,
-                  0,
-                  "peak",
-                );
+                }
+                box(0, 0.993, 0.36, 0.128, 0.128, 0.048, gold, 1, 0, -0.51, 0.785);
               }
-              box(0, 0.993, 0.36, 0.128, 0.128, 0.048, gold, 1, 0, -0.51, 0.785);
-            }
-            if (e.healer) {
-              rod(0.439, 0.2, 0.149, 0.51, 1.64, 0.14, 0.043, wood);
-              ball(0.51, 1.682, 0.137, 0.138, 0.189, 0.138, 0x7dfaf5, 10, 0, 0, 0, "gem");
-            }
-            ball(0, 0.754, 0.228, 0.378, 0.297, 0.228, heavy || boss ? 0x9d2819 : 0xddd1af);
-            ball(0, 0.871, 0.394, 0.075, 0.102, 0.05, 0xb03517, 0, 0, -0.3);
-            ball(0, 0.662, 0.438, 0.118, 0.054, 0.026, 0x211d28);
-            for (let j = 0; j < 3; j++) box((j - 1) * 0.041, 0.649, 0.461, 0.026, 0.061, 0.03, ivory);
-            for (let j of [-1, 1]) {
-              ball(0.145 * j, 0.813, 0.436, 0.143, 0.091, 0.042, 0x1e1923, 0, j * 0.33, 0, j * 0.28);
-              ball(0.264 * j, 0.716, 0.404, 0.066, 0.022, 0.024, red, 0, j * 0.33, 0, j * 0.28);
-              rod(0.22 * j, 0.534, -0.13, 0.47 * j, 0.53 + 0.045 * v, -0.64, 0.094, red, 0, "peak");
-            }
-            cyl(0, 0.521, 0, 0.368, 0.093, 0xc63c1e);
-            for (let i of [-1, 1]) {
-              ball(i * 0.138, 0.804, 0.48, 0.049, 0.043, 0.024, 0xff6b15, 2, 0, 0, i * 0.29, "gem");
-              cyl(i * 0.269, 1.107, 0.083, 0.114, 0.352, 0xffdc96, 0, "peak", 0, -0.24, -i * 0.47);
-              if (!swift) ball(0.375 * i, 0.414, 0.176, 0.106, 0.12, 0.117, 0x461b32, 0, 0, 0, 0, "gem");
-            }
-            if (heavy || boss) {
-              cyl(0, 1.04, 0, 0.482, 0.098, ink);
-              cyl(0, 1.109, 0, 0.414, 0.209, 0x38283f, 0, "urn");
-              cyl(0, 1.052, 0, 0.484, 0.05, gold, 1);
+              if (e.healer) {
+                rod(0.439, 0.2, 0.149, 0.51, 1.64, 0.14, 0.043, wood);
+                ball(0.51, 1.682, 0.137, 0.138, 0.189, 0.138, 0x7dfaf5, 10, 0, 0, 0, "gem");
+              }
+              ball(0, 0.754, 0.228, 0.378, 0.297, 0.228, heavy || boss ? 0x9d2819 : 0xddd1af);
+              ball(0, 0.871, 0.394, 0.075, 0.102, 0.05, 0xb03517, 0, 0, -0.3);
+              ball(0, 0.662, 0.438, 0.118, 0.054, 0.026, 0x211d28);
+              for (let j = 0; j < 3; j++) box((j - 1) * 0.041, 0.649, 0.461, 0.026, 0.061, 0.03, ivory);
+              for (let j of [-1, 1]) {
+                ball(0.145 * j, 0.813, 0.436, 0.143, 0.091, 0.042, 0x1e1923, 0, j * 0.33, 0, j * 0.28);
+                ball(0.264 * j, 0.716, 0.404, 0.066, 0.022, 0.024, red, 0, j * 0.33, 0, j * 0.28);
+                rod(0.22 * j, 0.534, -0.13, 0.47 * j, 0.53 + 0.045 * v, -0.64, 0.094, red, 0, "peak");
+              }
+              cyl(0, 0.521, 0, 0.368, 0.093, 0xc63c1e);
               for (let i of [-1, 1]) {
-                rod(0.06 * i, 1.05, 0.41, 0.502 * i, 1.557, 0.22, 0.123, gold, 1, "peak");
-                box(0.386 * i, 0.547, 0, 0.284, 0.224, 0.53, ink, 0, 0, 0, -i * 0.29);
-                box(0.423 * i, 0.571, 0.016, 0.241, 0.032, 0.54, gold, 1, 0, 0, -i * 0.29);
-                cyl(0.14 * i, 0.54, 0.412, 0.051, 0.196, ivory, 0, "peak");
+                ball(i * 0.138, 0.804, 0.48, 0.049, 0.043, 0.024, 0xff6b15, 2, 0, 0, i * 0.29, "gem");
+                cyl(i * 0.269, 1.107, 0.083, 0.114, 0.352, 0xffdc96, 0, "peak", 0, -0.24, -i * 0.47);
+                if (!swift) ball(0.375 * i, 0.414, 0.176, 0.106, 0.12, 0.117, 0x461b32, 0, 0, 0, 0, "gem");
               }
-              box(0, 1.118, 0.424, 0.212, 0.21, 0.074, gold, 1, 0, 0, 0.785);
-              if (boss) {
-                for (let j = 0; j < 5; j++)
-                  ball(
-                    (j - 2) * 0.198,
-                    1.31 - 0.08 * abs(j - 2),
-                    -0.14,
-                    0.224,
-                    0.281,
-                    0.191,
-                    0xc6321a,
-                    0,
-                    0,
-                    -0.28,
-                    0,
-                    "gem",
-                  );
-                cyl(-0.574, 0.758, 0.19, 0.064, 1.2, wood, 7, "pole", 0, -0.51, 0.23);
-                cyl(-0.658, 1.084, 0.008, 0.213, 0.69, ink, 0, "pole", 0, -0.51, 0.23);
-                for (let i of [-1, 1])
-                  cyl(
-                    -0.658 - i * 0.052,
-                    1.084 + i * 0.196,
-                    0.008 - i * 0.113,
-                    0.224,
-                    0.067,
-                    gold,
-                    1,
-                    "pole",
-                    0,
-                    -0.51,
-                    0.23,
-                  );
+              if (heavy || boss) {
+                cyl(0, 1.04, 0, 0.482, 0.098, ink);
+                cyl(0, 1.109, 0, 0.414, 0.209, 0x38283f, 0, "urn");
+                cyl(0, 1.052, 0, 0.484, 0.05, gold, 1);
+                for (let i of [-1, 1]) {
+                  rod(0.06 * i, 1.05, 0.41, 0.502 * i, 1.557, 0.22, 0.123, gold, 1, "peak");
+                  box(0.386 * i, 0.547, 0, 0.284, 0.224, 0.53, ink, 0, 0, 0, -i * 0.29);
+                  box(0.423 * i, 0.571, 0.016, 0.241, 0.032, 0.54, gold, 1, 0, 0, -i * 0.29);
+                  cyl(0.14 * i, 0.54, 0.412, 0.051, 0.196, ivory, 0, "peak");
+                }
+                box(0, 1.118, 0.424, 0.212, 0.21, 0.074, gold, 1, 0, 0, 0.785);
+                if (boss) {
+                  for (let j = 0; j < 5; j++)
+                    ball(
+                      (j - 2) * 0.198,
+                      1.31 - 0.08 * abs(j - 2),
+                      -0.14,
+                      0.224,
+                      0.281,
+                      0.191,
+                      0xc6321a,
+                      0,
+                      0,
+                      -0.28,
+                      0,
+                      "gem",
+                    );
+                  cyl(-0.574, 0.758, 0.19, 0.064, 1.2, wood, 7, "pole", 0, -0.51, 0.23);
+                  cyl(-0.658, 1.084, 0.008, 0.213, 0.69, ink, 0, "pole", 0, -0.51, 0.23);
+                  for (let i of [-1, 1])
+                    cyl(
+                      -0.658 - i * 0.052,
+                      1.084 + i * 0.196,
+                      0.008 - i * 0.113,
+                      0.224,
+                      0.067,
+                      gold,
+                      1,
+                      "pole",
+                      0,
+                      -0.51,
+                      0.23,
+                    );
+                }
+              } else if (swift) {
+                rod(0.15, 0.8, -0.03, 0.538, 0.706, -0.63, 0.179, 0xc84620, 0, "peak");
+                rod(-0.15, 0.8, -0.03, -0.538, 0.706, -0.63, 0.179, 0xc84620, 0, "peak");
               }
-            } else if (swift) {
-              rod(0.15, 0.8, -0.03, 0.538, 0.706, -0.63, 0.179, 0xc84620, 0, "peak");
-              rod(-0.15, 0.8, -0.03, -0.538, 0.706, -0.63, 0.179, 0xc84620, 0, "peak");
-            }
-          });
+              if (boss) chiefCrown(e, castPose);
+            }),
+          );
           whiteHit = 0;
           if (e.slow > 0) ring(x, y + 0.071, z, s * 0.61, cyan, 0.81);
           if (e.healer) {
@@ -4008,6 +4087,7 @@ void main(){
           };
         }
         function prepare() {
+          waveDuel();
           timer = 0;
           phase = "ready";
           age = 0;
@@ -4049,10 +4129,21 @@ void main(){
                 });
               }
           }
+          // Elite encounters break up the opening ranks before the first captain wave.
+          if (wave === 1) {
+            queue[1] = { k: 3, l: 0, t: 0.04, elite: true };
+          }
           let front = bridgeS + (portrait ? 1.77 : 2.44);
           for (let i = 0; i < (portrait ? 2 : 3) * n; i++) {
             let e = queue[i];
             foes.push(enemy(e.k, e.l, front - floor(i / n) * 1.09 - (i % n == 1 ? -0.19 : 0)));
+            if (e.elite) {
+              const u = foes[foes.length - 1];
+              u.elite = true;
+              u.maxhp = u.hp = round(496 + level * 81);
+              u.size = 1.495;
+              u.vel = 1.17;
+            }
             spawned++;
           }
           if (hero) {
@@ -4062,6 +4153,7 @@ void main(){
           }
         }
         function reset() {
+          newDuel();
           dashTrace = [];
           dashDust = 0;
           shop = null;
@@ -4137,7 +4229,16 @@ void main(){
           resize();
           if (idx >= 0) shop = pads[idx];
           const shift = (s) => minS + ((s - oldMin) * (maxS - minS)) / (oldMax - oldMin);
+          duel.aim = null;
           placeHero(shift(hero.s), hero.l);
+          if (duel.seal) for (let m of duel.seal.marks) Object.assign(m, lanePoint(shift(m.s), m.l));
+          if (duel.spirit) {
+            const v = duel.spirit;
+            v.from = shift(v.from);
+            v.to = shift(v.to);
+            v.s = shift(v.s);
+          }
+          duel.digits.length = duel.fx.length = 0;
           for (let i = 0; i < actors.length; i++) {
             const r = route(shift(anchors[i].s), anchors[i].l);
             actors[i].x = r.x;
@@ -4162,6 +4263,10 @@ void main(){
         }
         function over(win) {
           phase = win ? "win" : "loss";
+          duel.seal = null;
+          duel.spirit = null;
+          duel.show = 0;
+          duel.hold = 0;
           age = 0;
           if (win) {
             stars[level] = max(stars[level], earned());
@@ -4199,6 +4304,7 @@ void main(){
           song([392, 494, 587, 784], 0.058);
         }
         function approach(p, type) {
+          duel.prey = null;
           if (abs(p.station - hero.s) < 1.7 && dist(hero, p) < 3.76) {
             walkTo = null;
             build(p, type);
@@ -4208,6 +4314,7 @@ void main(){
           }
         }
         function choosePad(p) {
+          duel.prey = null;
           if (p.lv >= 3) {
             say("MAX LEVEL");
             return;
@@ -4248,20 +4355,1080 @@ void main(){
             });
           }
         }
+        // Attack clocks and damage windows are evaluated at the fixed simulation rate.
+        const chiefs = [
+          "Briar King",
+          "Wind Reaver",
+          "Autumn Tyrant",
+          "Frost Oracle",
+          "Cinder King",
+          "Crimson Lord",
+        ];
+        const ice = 0x73faff,
+          flame = 0xff8e39,
+          ether = 0x75ffdc,
+          wound = 0xff4335;
+        let duel;
+        function unproject(x, y) {
+          return lanePointFromView(
+            (x - cameraDX - U * 0.5) / (scale * cameraZoom) + cx,
+            (y - cameraDY - V * 0.5) / (scale * S * cameraZoom) + cz,
+          );
+        }
+        function lanePointFromView(x, z) {
+          return limitArena(x, z);
+        }
+        function onEnemy(x, y) {
+          if (phase !== "play") return null;
+          let best = null,
+            score = 2;
+          for (let e of foes) {
+            if (e.s < bridgeS - 1.32 || e.hp <= 0) continue;
+            const [a, b] = proj(e.x, e.size * 0.79 + footing(e.x, e.z), e.z);
+            const r = max(17, scale * cameraZoom * e.size * 0.7);
+            const err = hypot((a - x) / r, (b - y) / (r * 1.17));
+            if (err < 1 && err < score) {
+              score = err;
+              best = e;
+            }
+          }
+          return best;
+        }
+        function markEnemy(e) {
+          duel.prey = e;
+          let target = lanePoint(e.s + 1.67, e.lane * 0.51);
+          walkTo = target;
+          tone(707, 427, 0.107, 0.083, "triangle");
+        }
+        function lockOn(p) {
+          let e = duel.prey;
+          if (!e) return;
+          let { x, z } = controller();
+          if (e.hp <= 0 || p.dash || x || z || phase !== "play" || walkTo?.p) {
+            duel.prey = null;
+            if (!walkTo?.p) walkTo = null;
+            return;
+          }
+          let reach = dist(p, e);
+          if (reach > 2.04) walkTo = lanePoint(e.s + (p.s < e.s ? -1.31 : 1.31), e.lane * 0.54);
+          else walkTo = null;
+        }
+        function manageCamera() {
+          const d = duel;
+          let k = gentle || atlas || styleMenu || opening ? 0 : 1;
+          const z =
+            k *
+            ((d.combatCam || 0) * (portrait ? 0.038 : 0.061) +
+              d.zoom * (portrait ? 0.071 : 0.147) +
+              0.017 * d.sting);
+          cameraZoom = 1 + z;
+          let ax = 0.5 + 0.93 * (d.panX ?? 0),
+            ay = 0.5 + 0.92 * (d.panY ?? 0);
+          cameraDX = U * (0.5 - clamp(ax, 0.054, 0.946)) * z;
+          cameraDY = V * (0.5 - clamp(ay, 0.054, 0.946)) * z;
+        }
+        function panBattle(d, dt) {
+          let focus = d.spirit || hero;
+          d.panX = mix(d.panX || 0, (focus.x - cx) / viewW, 1 - exp(-3.36 * dt));
+          d.panY = mix(d.panY || 0, ((focus.z - cz) * S - C * 1.14) / viewH, 1 - exp(-3.36 * dt));
+          d.combatCam = mix(d.combatCam || 0, phase === "play" ? 1 : 0, 1 - exp(-3.27 * dt));
+        }
+        function aimIndicator() {
+          let aim = duel.aim;
+          if (aim?.target) {
+            const a = aim.target,
+              y = footing(a.x, a.z) + 0.19;
+            ring(a.x, y, a.z, 3.845, 0xffd459, 1, 0.016);
+            sprite(13, a.x, y, a.z, 3.63, 3.63, honey, 1, 0.54 * clock, 1, 0.018, 0.6);
+            sprite(2, a.x, y, a.z, 4.133, 4.133, 0xe07c1f, 0.314, 0, 1, 0.009, 0.3, false);
+            spark(a.x, y + 0.77, a.z, 0.42, honey, 0.87);
+          }
+          let e = duel.prey;
+          if (e && e.hp > 0 && phase === "play") {
+            const y = footing(e.x, e.z) + e.size * (e.kind === 3 ? 2.08 : 1.69) + 0.195 + 0.08 * sin(clock * 5.2);
+            const a = 0.225;
+            for (let i of [-1, 1]) rod(e.x, y, e.z, e.x + i * a, y + 0.257, e.z, 0.048, 0xffd982, 10);
+            ring(e.x, footing(e.x, e.z) + 0.143, e.z, e.size, honey, 0.83);
+          }
+        }
+        function summerBeat(dt) {
+          let d = duel;
+          d.drumClock -= dt;
+          if (d.drumClock > 0) return;
+          const b = d.drumStep++,
+            n = b % 16,
+            high = !!chief();
+          const root = [146.83, 116.54, 130.81, 110][floor(b / 16) % 4],
+            stride = high ? 0.244 : 0.265;
+          d.drumClock += stride;
+          if (n === 0 || n === 8 || n === 11 || (n === 6 && high)) {
+            tone(root * 0.501, root * 0.5, 0.912, 0.086);
+            tone(164, 58, 0.284, 0.19);
+            tone(327, 118, 0.154, 0.073, "triangle");
+          }
+          if (n === 4 || n === 12 || (n === 14 && high)) {
+            tone(261, 161, 0.139, 0.089, "triangle");
+            tone(721, 533, 0.059, 0.038);
+            if (high) tone(387, 112, 0.126, 0.073, "sine", 0.097);
+          }
+          if (n === 0 || n === 5 || n === 8 || n === 13 || n === 15 || (high && n === 2)) {
+            let pitch = [293.66, 440, 587.33, 698.46, 783.99, 523.25, 392, 329.63][
+              (floor(b / 16) * 3 + floor(n * 0.5)) % 8
+            ];
+            tone(pitch * 1.009, pitch, 0.65, 0.104, "sine");
+            tone(pitch * 2, pitch * 1.999, 0.234, 0.037, "triangle");
+          }
+        }
+
+        function newDuel() {
+          duel = {
+            focus: 18,
+            chain: 0,
+            chainLeft: 0,
+            combo: 0,
+            comboLeft: 0,
+            parries: 0,
+            evades: 0,
+            received: 0,
+            summons: 0,
+            highest: 0,
+            seal: null,
+            next: 1.34,
+            order: 0,
+            spirit: null,
+            fx: [],
+            digits: [],
+            notice: "",
+            show: 0,
+            hold: 0,
+            sting: 0,
+            after: 0,
+            shake: 0,
+            pulse: 0,
+            fade: 0,
+            shock: 0,
+            pan: 0,
+            zoom: 0,
+            dodge: 0,
+            ready: 0,
+            hurt: 0,
+            callout: 0,
+            canShow: false,
+            quick: 0,
+            stagger: 0,
+            chargedAt: -10,
+            sweep: 0,
+            early: 0,
+            drumStep: 0,
+            drumClock: 0,
+            aim: null,
+            token: 0,
+          };
+        }
+        function waveDuel() {
+          duel.seal = null;
+          duel.next = wave === 1 ? 1.17 : 0.96;
+          duel.order = 0;
+          duel.spirit = null;
+          duel.combo = 0;
+          duel.chain = 0;
+          duel.show = duel.hurt = duel.ready = duel.dodge = 0;
+          duel.aim = null;
+          duel.drumStep = duel.drumClock = 0;
+          if (wave > 1) duel.focus = max(duel.focus, 23);
+        }
+        function callout(s, c = ivory, t = 0.93) {
+          duel.notice = s;
+          duel.color = c;
+          duel.show = t;
+          duel.callout = t;
+        }
+        function charge(n) {
+          let d = duel;
+          if (d.spirit || phase !== "play") return;
+          let old = d.focus;
+          d.focus = min(100, d.focus + n);
+          if (old < 100 && d.focus >= 100) {
+            d.ready = 1.78;
+            d.chargedAt = clock;
+            song([659, 988, 1318], 0.085);
+            hitWave(hero.x, hero.z, 2.28, ether);
+          }
+        }
+        function beatStop(amt, force) {
+          if (gentle) return;
+          duel.hold = max(duel.hold, amt);
+          duel.sting = max(duel.sting, force);
+          shake = max(shake, force * 0.128);
+        }
+        function damageDigit(e, n, type = 0) {
+          let d = duel;
+          if (d.digits.length >= 9) return;
+          let big = type > 0;
+          if (!big && clock - (d.littleAt || -9) < 0.26) return;
+          if (d.digits.some((p) => p.t < 0.27 && dist(p, e) < 1.34 && p.type >= type)) return;
+          if (!big) d.littleAt = clock;
+          const side = ++d.token % 2 === 0 ? 1 : -1;
+          d.digits.push({
+            x: e.x,
+            z: e.z,
+            y: e.size * 1.25 + footing(e.x, e.z) + 0.34,
+            t: 0,
+            l: big ? 0.75 : 0.496,
+            n: round(n),
+            type,
+            side,
+          });
+        }
+        function chainGain(n = 1) {
+          let d = duel;
+          if (d.comboLeft <= 0) d.combo = 0;
+          const before = d.combo;
+          d.combo += n;
+          if (floor(d.combo / 10) > floor(before / 10)) {
+            let ticks = floor(d.combo / 10) - floor(before / 10);
+            hero.q = max(0, hero.q - 0.84 * ticks);
+            charge(3 * ticks);
+            tone(987, 1318, 0.184, 0.094);
+          }
+          d.comboLeft = 2.17;
+          d.highest = max(d.highest, d.combo);
+          d.quick = 0.143;
+        }
+        function artBurst(x, z, r, c, k = "nova", d = 0.52, y = 0) {
+          const u = { x, z, y: y || footing(x, z) + 0.135, r, c, k, t: 0, d };
+          duel.fx.push(u);
+          return u;
+        }
+        function hitGlint(e, c, r) {
+          let b = artBurst(e.x, e.z, r, c, "spark", 0.238, footing(e.x, e.z) + e.size * 0.826);
+          b.a = clock * 12;
+        }
+        function impactAudio(weight = 1) {
+          tone(166, 39, 0.22, 0.31 * weight, "sine");
+          tone(1310, 327, 0.055, 0.074 * weight, "triangle");
+          tone(2330, 937, 0.071, 0.04 * weight, "triangle");
+          hiss(0.077, 0.5 * weight);
+        }
+        // Three alternating strikes. The third has more reach, a stronger launch and a recovery.
+        function swordChain(p, v) {
+          const d = duel;
+          if (d.chainLeft <= 0) d.chain = 0;
+          let step = d.chain,
+            fin = step === 2;
+          d.chain = (step + 1) % 3;
+          d.chainLeft = 1.23;
+          p.form = step;
+          p.cd = [0.338, 0.367, 0.543][step];
+          p.swipe = 0.28;
+          p.a = atan2(v.x - p.x, v.z - p.z);
+          const col = fin ? 0xffb343 : step ? 0x8bfafa : 0xffeabc;
+          slash(
+            p,
+            p.a - PI * 0.5 + (step === 1 ? 0.36 : -0.14),
+            dist(v, p) + (fin ? 1.74 : 1.17),
+            fin ? 0.429 : 0.29,
+            col,
+          );
+          if (fin) {
+            slash(p, p.a - 2.21, 3.58, 0.37, ivory, 0.053);
+            hitWave(p.x, p.z, 2.66, 0xf18739);
+            impactAudio(0.8);
+            beatStop(0.028, 0.52);
+          }
+          let n = 0;
+          for (let e of foes) {
+            if (e.hp <= 0 || dist(p, e) > (fin ? 3.38 : 2.91) || (!fin && dist(e, v) > 1.76)) continue;
+            const critical = fin && (e.slow > 0 || e.kind === 3);
+            const power = round(
+              strength * (e === v ? [22, 28, 49][step] : fin ? 24 : 10) * (critical ? 1.48 : 1),
+            );
+            if (e === v) {
+              damageDigit(e, power, fin ? 1 : 0);
+              hitGlint(e, col, fin ? 1.03 : 0.65);
+            }
+            damage(e, power, col, fin ? 0.26 : 0.049);
+            n++;
+          }
+          if (n) {
+            chainGain();
+            charge((fin ? 6 : 3) + min(2, n - 1));
+          }
+          tone([507, 698, 413][step], fin ? 87 : 184, 0.107, fin ? 0.11 : 0.058, "triangle");
+          hiss(fin ? 0.229 : 0.118, fin ? 0.76 : 0.47);
+        }
+        function chief() {
+          let lead = null;
+          for (let e of foes) if (e.hp > 0 && e.kind === 3 && (!lead || e.s > lead.s)) lead = e;
+          return lead;
+        }
+        function rankName(e) {
+          return e.elite ? "Oni Herald" : wave === waveCount() ? chiefs[level] : "Oni Captain";
+        }
+        function breakGuard(e, bonus) {
+          if (e.hp <= 0 || e.kind !== 3 || e.broken > 0) return;
+          e.poise = min(100, (e.poise || 0) + bonus);
+          if (e.poise >= 100) {
+            e.poise = 0;
+            e.broken = 2.18;
+            e.stun = 2.18;
+            if (duel.seal?.source === e) duel.seal = null;
+            duel.next = max(duel.next, 2.4);
+            artBurst(e.x, e.z, 3.24, 0xffd06d);
+            burst(e.x, 1.38, e.z, 0xffdc7c, 21, 1.75);
+            callout("GUARD BROKEN", honey, 1.28);
+            beatStop(0.046, 0.72);
+            impactAudio(1.46);
+            song([554, 880], 0.07);
+          }
+        }
+        function prepareSign() {
+          const d = duel;
+          let e = chief();
+          if (e?.broken > 0) {
+            d.next = 0.32;
+            return;
+          }
+          if (!e) {
+            for (let u of foes)
+              if (
+                u.hp > 0 &&
+                u.s > bridgeS - 1.17 &&
+                (!e || u.kind > e.kind || (u.kind === e.kind && u.hp > e.hp))
+              )
+                e = u;
+          }
+          if (!e) {
+            d.next = 0.24;
+            return;
+          }
+          const high = e.kind === 3 && !e.elite,
+            angry = !!e.rage;
+          let n = d.order++,
+            kind = 0;
+          if (high || wave > 1 || level > 0) kind = (n + level * 2) % 3;
+          if (n === 0 && wave === 1) kind = 0;
+          if (angry) kind = (n + 1) % 3;
+          const dir = hero.s < (minS + maxS) * 0.5 ? 1 : -1;
+          const span = kind === 2 ? 1.63 : kind === 1 ? 2.8 : high ? 2.94 : 2.47;
+          const duration = (high ? 1.38 : 1.51) + (kind === 1 ? 0.24 : 0) - (angry ? 0.251 : 0);
+          const spot = { ...lanePoint(hero.s, hero.l), r: span };
+          const marks = [spot];
+          if (kind === 2) {
+            for (let i = 1; i <= (angry ? 2 : 1); i++) {
+              const v = lanePoint(hero.s + i * dir * 3.28, hero.l * 0.32);
+              if (abs(v.s - marks[marks.length - 1].s) > 2.31) marks.push({ ...v, r: span });
+            }
+          }
+          if (kind === 1) {
+            // Standing in the pale central eye is safe.
+            Object.assign(spot, lanePoint(hero.s + dir * 2.37, 0), { r: 4.09, inner: 1.56 });
+          }
+          d.seal = {
+            source: e,
+            kind,
+            marks,
+            age: 0,
+            duration,
+            parry: 0.435 + (wave === 1 ? 0.069 : 0),
+            angry,
+            high,
+            dodge: false,
+          };
+          e.ritual = duration;
+          tone(122, 190, 0.39, 0.181, "triangle");
+          tone(523, 494, 0.43, 0.098);
+          tone(262, 220, 0.58, 0.128);
+        }
+        function insideSign(s, p) {
+          return s.marks.some((m) => dist(m, p) <= m.r && dist(m, p) >= (m.inner || 0));
+        }
+        function resolveSign(s) {
+          const d = duel,
+            e = s.source;
+          d.seal = null;
+          const inZone = insideSign(s, hero);
+          const parry = inZone && hero.spin > 0.04;
+          const evade = d.dodge > 0 && (inZone || s.dodge);
+          const clear = parry || evade || !inZone;
+          if (e) e.ritual = 0;
+          for (const m of s.marks) {
+            const c = parry ? ether : evade ? ice : 0xff4036;
+            const v = artBurst(m.x, m.z, m.r, c, s.kind === 1 ? "rift" : "eruption", 0.57);
+            v.inner = m.inner || 0;
+            if (!v.inner) burst(m.x, 0.2, m.z, c, 16, 1.27);
+          }
+          if (parry || evade) {
+            const col = parry ? ether : honey;
+            hero.dashCD = 0;
+            hero.spinCD = parry ? 0.74 : max(0, hero.spinCD - 2.06);
+            if (parry) d.parries++;
+            else d.evades++;
+            callout(parry ? "PERFECT COUNTER" : "PERFECT DODGE", col, 1.17);
+            chainGain(3);
+            charge(parry ? 32 : 20);
+            hitWave(hero.x, hero.z, 3.1, col);
+            artBurst(hero.x, hero.z, 3.61, col);
+            if (e && e.hp > 0) {
+              if (parry) {
+                const pow = round(83 * strength + 0.094 * e.maxhp);
+                damageDigit(e, pow, 2);
+                damage(e, pow, col, 1.18);
+                events.push({
+                  k: 12,
+                  x: hero.x,
+                  y: 1.04,
+                  z: hero.z,
+                  X: e.x,
+                  Y: e.size * 0.84,
+                  Z: e.z,
+                  t: 0,
+                  d: 0.33,
+                  c: ether,
+                });
+                if (e.hp > 0) e.stun = max(0.88, e.stun);
+                breakGuard(e, 62);
+              } else breakGuard(e, 31);
+            }
+            if (parry) hp = min(100, hp + 2);
+            d.after = 0.34;
+            beatStop(0.052, 0.96);
+            song([880, 1319, 1760], 0.054);
+            impactAudio();
+          } else if (!clear) {
+            const loss = s.high ? (s.angry ? 12 : 9) : 6;
+            d.received++;
+            d.combo = 0;
+            d.hurt = 0.38;
+            hp = max(0, hp - loss);
+            flash = 0.891;
+            beatStop(0.041, 0.89);
+            thump(1.41);
+            label(hero.x, 2.7, hero.z, "-" + loss + " SHRINE", 0xff8f72, 15);
+            if (!hp) over(false);
+          } else {
+            thump(0.68);
+            charge(4);
+          }
+          d.next = s.angry ? 1.27 : s.high ? 1.81 : 2.24;
+        }
+        // Spirit descends on the foremost pack, then hunts back along the road toward the gate.
+        function unleash() {
+          let d = duel;
+          if (phase !== "play" || opening || styleMenu || paused || bless || shop || atlas || d.spirit) return;
+          if (d.focus < 100) {
+            callout("FILL SPIRIT WITH HITS", ether, 0.91);
+            return;
+          }
+          let lead = foes.reduce((a, b) => (b.hp > 0 && b.s > bridgeS - 1.67 && (!a || b.s > a.s) ? b : a), null);
+          if (!lead && spawned < queue.length) lead = { s: bridgeS + 3.72 };
+          if (!lead) return;
+          const start = min(total, lead.s + 2.26);
+          d.spirit = {
+            t: 0,
+            d: 1.87,
+            from: start,
+            to: max(bridgeS - 1.75, start - 16.2),
+            seen: new Set(),
+            s: start,
+            x: hero.x,
+            z: hero.z,
+          };
+          d.summons++;
+          d.focus = 0;
+          d.ready = 0;
+          artBurst(hero.x, hero.z, 3.42, ether);
+          burst(hero.x, 0.7, hero.z, ether, 20, 1.37);
+          callout("NINE TAILS", ether, 1.37);
+          d.after = 0.44;
+          beatStop(0.025, 0.47);
+          tone(116, 54, 1.31, 0.33);
+          tone(146.8, 293.6, 0.65, 0.126, "triangle");
+          song([294, 440, 587, 880, 1175], 0.101);
+          hiss(0.9, 0.86);
+        }
+        function spiritTick(dt) {
+          let v = duel.spirit;
+          if (!v) return;
+          v.t += dt;
+          const f = clamp((v.t - 0.26) / 1.42);
+          v.s = mix(v.from, v.to, f * f * (2.55 - 1.55 * f));
+          let spot = route(v.s, 0);
+          v.x = spot.x;
+          v.z = spot.z;
+          v.a = spot.a + PI;
+          if (v.t > 0.24)
+            for (let e of foes) {
+              if (e.hp <= 0 || v.seen.has(e) || abs(e.s - v.s) > 1.8) continue;
+              v.seen.add(e);
+              const high = e.kind === 3;
+              const n = round((high ? 185 + wave * 35 : 86 + wave * 12) * strength);
+              if (high || v.seen.size % 5 === 1) {
+                hitGlint(e, ether, 1.15);
+                damageDigit(e, n, 2);
+              }
+              damage(e, n, ether, 1.26);
+              breakGuard(e, 41);
+              if (e.hp > 0) e.stun = max(e.stun, high ? 0.72 : 1.1);
+              if (v.seen.size % 4 === 1) {
+                impactAudio(0.714);
+                duel.sting = 0.61;
+              }
+              chainGain();
+            }
+          if (v.t > v.d) {
+            duel.spirit = null;
+            hitWave(v.x, v.z, 2.3, ice);
+          }
+        }
+        function raidTick(dt) {
+          const d = duel;
+          panBattle(d, dt);
+          d.show -= dt;
+          d.hurt -= dt;
+          d.dodge -= dt;
+          d.ready -= dt;
+          d.quick -= dt;
+          d.chainLeft -= dt;
+          d.comboLeft -= dt;
+          d.sting *= exp(-14 * dt);
+          d.after -= dt;
+          d.zoom = mix(d.zoom, phase === "play" && d.spirit ? 1 : 0, 1 - exp(-dt * 5.5));
+          for (let f of d.fx) f.t += dt;
+          if (d.fx.length) d.fx = d.fx.filter((f) => f.t < f.d);
+          for (let f of d.digits) f.t += dt;
+          if (d.digits.length) d.digits = d.digits.filter((f) => f.t < f.l);
+          spiritTick(dt);
+          if (phase !== "play") {
+            d.seal = null;
+            return;
+          }
+          for (let e of foes)
+            if (e.hp > 0 && e.kind === 3) {
+              e.broken = max(0, (e.broken || 0) - dt);
+              e.trailing = max(e.hp, (e.trailing || e.maxhp) - dt * 0.37 * e.maxhp);
+              if (!e.elite && e.hp <= 0.5 * e.maxhp && !e.rage) {
+                e.rage = true;
+                e.vel *= 1.18;
+                e.roar = 0.67;
+                if (!d.seal) d.next = min(0.47, d.next);
+                callout("ENRAGED", 0xff8658);
+                artBurst(e.x, e.z, 3.3, 0xff4635);
+                thump(1.18);
+                tone(171, 57, 0.76, 0.158, "triangle");
+              }
+              e.roar = max(0, (e.roar || 0) - dt);
+            }
+          if (d.seal) {
+            const s = d.seal;
+            s.age += dt;
+            if (s.age > s.duration - s.parry && !s.warned) {
+              s.warned = true;
+              tone(770, 883, 0.139, 0.13);
+              tone(1155, 1324, 0.13, 0.058);
+            }
+            if (s.age >= s.duration) resolveSign(s);
+          } else if ((d.next -= dt) <= 0) prepareSign();
+        }
+
+        function chiefCrown(e, castPose) {
+          let gem = e.broken > 0 ? ice : e.rage ? 0xff702a : e.elite ? 0xeba34b : 0xff3455;
+          if (e.elite) {
+            for (let i of [-1, 1]) {
+              rod(0.36 * i, 0.73, -0.14, 0.76 * i, 1.24 + 0.16 * castPose, -0.31, 0.099, 0xc52413, 0, "peak");
+              box(0.415 * i, 0.641, 0, 0.338, 0.1, 0.47, 0xc43919, 0, 0, 0, 0.25 * i);
+            }
+            return;
+          }
+          let u = clock * 3.7;
+          for (let i of [-1, 1]) {
+            const hair = e.rage ? 0xb82221 : 0x331842;
+            for (let j = 0; j < 4; j++) {
+              let g = j / 4;
+              box(
+                i * (0.43 + 0.052 * j),
+                0.744 - 0.079 * j,
+                -0.034,
+                0.412,
+                0.132,
+                0.57,
+                j === 1 ? 0x702739 : 0x222039,
+                1,
+                0,
+                0.09,
+                i * 0.354,
+              );
+              box(
+                i * (0.43 + 0.052 * j),
+                0.784 - 0.079 * j,
+                -0.034,
+                0.425,
+                0.027,
+                0.582,
+                j === 3 ? gem : 0xffc05f,
+                1,
+                0,
+                0.09,
+                i * 0.354,
+              );
+              rod(
+                i * (0.35 + 0.057 * j),
+                0.75,
+                -0.14,
+                i * (0.624 + 0.23 * g),
+                1.07 + 0.218 * j + 0.12 * castPose,
+                -0.35 - 0.26 * g,
+                0.089,
+                j === 0 ? gold : hair,
+                0,
+                "peak",
+              );
+            }
+            rod(i * 0.318, 1.08, -0.08, i * 0.635, 1.57, -0.05, 0.117, 0xa02929, 1);
+            rod(i * 0.635, 1.57, -0.05, i * 0.54, 1.992, -0.05, 0.111, 0xffcc7a, 1, "peak");
+            for (let j = 0; j < 4; j++) {
+              const t = u * 0.63 + j * 0.18;
+              ball(
+                i * (0.41 + j * 0.122 + 0.17 * castPose),
+                1.214 + 0.05 * cos(t) + 0.139 * j + 0.21 * castPose,
+                -0.36,
+                0.074,
+                0.074,
+                0.074,
+                gem,
+                10,
+                0,
+                0,
+                0,
+                "gem",
+              );
+            }
+            box(i * 0.165, 0.806, 0.48, 0.179, 0.024, 0.04, gem, 10, i * 0.29, 0, i * 0.34);
+          }
+          box(0, 1.23, 0.449, 0.18, 0.18, 0.056, gem, 10, 0, 0, 0.785);
+        }
+        // A running cycle with articulated paws and nine separately animated plumes.
+        function nineTails(v) {
+          const t = v.t / v.d,
+            f = clamp(t * 5.68) * clamp((1 - t) * 6.5),
+            a = v.a || 0;
+          if (f < 0.015) return;
+          const beat = t * T * 2.1,
+            s = sin(beat),
+            lift = 0.2 + 0.39 * (0.5 + 0.5 * s) + 0.77 * sin(PI * t);
+          const x = v.x,
+            z = v.z,
+            y = footing(x, z) + lift;
+          const white = 0xffefd9,
+            mask = 0xf2e7c3,
+            ink = 0x091c33,
+            mark = 0xe5421e;
+          const bend = 0.52 * cos(beat);
+          shade(x, z, 1.57 * f, footing(x, z));
+          artRole = 13;
+          local(x, y, z, a, f * 1.52, () => {
+            const speed = v.t * 5.2;
+            for (let j = -4; j <= 4; j++) {
+              let n = j / 4,
+                k = abs(n);
+              let len = 2.94 - 1.18 * k + 0.212 * sin(speed + j);
+              let old = [0, 0.879, -0.7];
+              for (let i = 1; i <= 18; i++) {
+                let g = i / 18,
+                  arc = g * (1.8 - g * 0.8),
+                  ph = 2.48 * speed - 5.04 * g + j * 0.78;
+                let xx = n * arc * (2.23 + 0.18 * sin(ph)) + 0.21 * g * cos(ph);
+                let yy =
+                  0.82 +
+                  (2.06 - 1.84 * k) * g +
+                  0.31 * g * Math.sin(ph + 0.68) +
+                  0.26 * sin(5.08 * g + j * 0.51) * arc;
+                let zz = -0.6 - len * g + 0.126 * sin(ph + 1.97) * g;
+                const width = 0.028 + 0.213 * (1 - 0.2 * k) * sin(PI * g) ** 0.62;
+                const c = g > 0.77 ? white : g > 0.68 ? 0xffc472 : grad(0x132369, 0x07f6cc, g);
+                rod(...old, xx, yy, zz, width, c, 18, "pole");
+                ball(xx, yy, zz, width, width, width, c, 18, 0, 0, 0, "gem");
+                old = [xx, yy, zz];
+              }
+            }
+            ball(0, 1, 0, 0.419, 0.457, 1.11, 0x33aeb8, 18, 0, 0.1 * bend);
+            ball(0, 1.23, 0.53, 0.483, 0.592, 0.544, white, 18);
+            for (let i of [-1, 1]) {
+              for (let j of [-1, 1]) {
+                const b = beat + (i === 1 ? 0.57 : -0.57) + (j > 0 ? 0 : 2.91),
+                  m = cos(b);
+                let hip = [0.249 * i, 0.91, 0.68 * j];
+                let knee = [i * 0.269, 0.54 + 0.137 * max(0, sin(b)), j * 0.685 + 0.469 * m - 0.154 * j];
+                let paw = [i * 0.292, 0.12 + 0.371 * max(0, sin(b)), j * 0.631 + 0.759 * m];
+                rod(...hip, ...knee, 0.173, 0x41d6db, 18, "urn");
+                rod(...knee, ...paw, 0.112, 0xe8fffd, 18);
+                ball(...paw, 0.142, 0.12, 0.209, white, 18);
+              }
+              for (let j = 0; j < 5; j++)
+                rod(
+                  i * 0.235,
+                  1.36 - j * 0.081,
+                  0.77,
+                  i * (0.569 + 0.058 * cos(j)),
+                  1.62 - j * 0.167,
+                  0.23,
+                  0.148,
+                  j % 2 ? 0x9cfbf4 : white,
+                  18,
+                  "peak",
+                );
+            }
+            local(0, 1.588 + 0.073 * cos(beat), 0.842, 0.52 * cos(a + PI * 0.5), 1.13, () =>
+              nod(0.157 + 0.117 * bend, () => {
+                put("mask", 0, 0, 0, 1, 1, 1, mask, 18);
+                ball(0, -0.228, 0.451, 0.232, 0.186, 0.29, white, 18);
+                ball(0, -0.31, 0.568, 0.186, 0.082, 0.172, ink, 0);
+                ball(0, -0.196, 0.713, 0.098, 0.069, 0.07, ink, 0);
+                for (let i of [-1, 1]) {
+                  rod(0.289 * i, 0.241, 0.016, 0.576 * i, 0.889, -0.167, 0.211, white, 18, "peak");
+                  rod(0.294 * i, 0.281, 0.079, 0.551 * i, 0.819, -0.089, 0.138, 0x137181, 18, "peak");
+                  ball(0.264 * i, -0.015, 0.438, 0.217, 0.072, 0.053, ink, 0, 0.49 * i, 0, i * 0.37);
+                  ball(0.22 * i, -0.014, 0.486, 0.053, 0.048, 0.048, 0xff991a, 10);
+                  rod(0.151 * i, 0.129, 0.454, 0.384 * i, 0.346, 0.234, 0.058, mark, 0, "peak");
+                  rod(0.198 * i, -0.139, 0.44, 0.526 * i, 0.046, 0.215, 0.05, mark, 0, "peak");
+                }
+                box(0, 0.218, 0.447, 0.158, 0.171, 0.052, mark, 0, 0, -0.52, PI * 0.25);
+              }),
+            );
+            ball(0, 1.43, 0.693, 0.512, 0.118, 0.467, mark, 1, 0, -0.43);
+            for (let i of [-1, 1]) {
+              ball(i * 0.434, 1.234, 0.639, 0.074, 0.139, 0.144, gold, 1);
+              rod(i * 0.441, 1.227, 0.683, i * 0.481, 0.912, 0.537, 0.04, mark, 1);
+              ball(i * 0.466, 0.928, 0.536, 0.063, 0.082, 0.084, gold, 1);
+            }
+          });
+          artRole = 0;
+          aura(x, y + 1.09, z, 4.46, 0x08bccc, 0.174 * f, 0.022);
+          sprite(13, x, footing(x, z) + 0.21, z, 2.68 * f, 2.68 * f, ether, 0.71 * f, t, 1, 0.003, t);
+          for (let j = 0; j < 12; j++) {
+            let q = j / 12,
+              b = 2 * j + 4 * t;
+            spark(x + 1.68 * cos(b), y + 0.29 + q * 2.67, z + 1.78 * sin(b), 0.144 * f, ivory, 0.92 * f, b);
+          }
+        }
+        function arenaEffects() {
+          aimIndicator();
+          const d = duel,
+            s = d.seal;
+          if (s) {
+            const f = clamp(s.age / s.duration);
+            let hot = s.duration - s.age <= s.parry;
+            const c = hot ? 0xffce47 : 0xff4437;
+            for (let m of s.marks) {
+              const r = m.r,
+                y = footing(m.x, m.z) + 0.085;
+              sprite(m.inner ? 11 : 10, m.x, y, m.z, r * 1.09, r * 1.09, c, 1, 0, 1, 0.009, f, false);
+              if (hot) ring(m.x, y + 0.034, m.z, r * 1.16, honey, 0.945, 0.021);
+              for (let i = 0; i < 8; i++) {
+                let a = i * PI * 0.25 + f * 1.68;
+                let x = m.x + 0.986 * r * cos(a),
+                  z = m.z + 0.986 * r * sin(a);
+                spark(x, y + 0.098, z, 0.069 + 0.114 * f, c, 0.853);
+                if (f > 0.68) sprite(8, x, y + 0.26, z, 0.18, 0.54, c, (f - 0.68) * 1.86, 0, 0, 0.02, f);
+              }
+            }
+            let p = s.source;
+            if (p && p.hp > 0) {
+              const y = footing(p.x, p.z) + p.size * 1.83 + 0.166;
+              sprite(13, p.x, y, p.z, 0.79, 0.79, c, 0.88, f * PI, 0, 0.022, f);
+              aura(p.x, y, p.z, 1.32, c, 0.81, 0.058);
+              spark(p.x, y, p.z, 0.274, c, 1);
+            }
+          }
+          if (d.spirit) nineTails(d.spirit);
+          for (let e of foes)
+            if (e.kind === 3 && !e.elite) {
+              let r = e.size * (1.29 + 0.076 * sin(2.85 * clock)),
+                h = footing(e.x, e.z);
+              if (e.broken > 0) {
+                for (let i = 0; i < 3; i++) {
+                  let a = i * 2.094 + clock * 5;
+                  spark(e.x + 0.61 * cos(a), h + 1.59 * e.size, e.z + 0.61 * sin(a), 0.2, ice, 0.91, a);
+                }
+              } else {
+                sprite(
+                  13,
+                  e.x,
+                  h + 0.125,
+                  e.z,
+                  r,
+                  r,
+                  e.rage ? 0xff453b : 0xffaa35,
+                  e.rage ? 0.95 : 0.58,
+                  clock * 0.307,
+                  1,
+                  0.002,
+                  0,
+                );
+                if (e.rage)
+                  for (let i = 0; i < 8; i++) {
+                    let a = i * PI * 0.25 + tintSpin(clock),
+                      t = (clock * 1.32 + 0.49 * i) % 1;
+                    sprite(
+                      8,
+                      e.x + cos(a) * 1.181,
+                      h + 0.653 + t * 1.6,
+                      e.z + sin(a) * 1.181,
+                      0.37,
+                      1.01,
+                      0xff461c,
+                      0.9 * (1 - t),
+                      0.15 * sin(a),
+                      0,
+                      0.009,
+                      t,
+                    );
+                  }
+              }
+            }
+          for (let b of d.fx) {
+            const { x, y, z, r, c, k } = b,
+              t = clamp(b.t / b.d),
+              f = 1 - t;
+            if (k === "spark") {
+              spark(x, y, z, r * (0.4 + f * 0.6), c, f, b.a);
+              sprite(4, x, y, z, r * 1.32, r * 0.39, 0xfff8c2, f, b.a + 0.883, 0, 0.048);
+              aura(x, y, z, r * 1.3, c, 0.711 * f, 0.04);
+            } else if (k === "vortex") {
+              sprite(12, x, y + 0.38, z, 1.22 * r, 1.22 * r, c, 0.465, t * 2, 1, 0.022, t);
+              for (let i = 0; i < 3; i++) {
+                let a = (i * T) / 3 + t * 5.45;
+                spark(x + r * 0.744 * cos(a), y + 0.63 + t * 0.42, z + r * 0.744 * sin(a), 0.39, c, 0.69 * f, -a);
+              }
+            } else if (k === "rift" || k === "eruption") {
+              const peak = sin(PI * sqrt(t));
+              for (let j = 0; j < 12; j++) {
+                const a = (j * PI) / 6;
+                const R = r * (k === "rift" ? 0.714 : 0.616) * (0.45 + 0.69 * t);
+                const v = peak * (1.52 + 0.73 * sin(26 * j));
+                const xx = x + cos(a) * R,
+                  zz = z + sin(a) * R;
+                sprite(8, xx, y + v * 0.64, zz, 0.442, v, c, 0.859 * peak, -cos(a) * 0.46, 0, 0.017, t);
+                if (t < 0.62) cyl(xx, y + v * 0.22, zz, 0.144 * f, v * 0.85, c, 10, "peak", a, 0.46);
+              }
+              ring(x, y, z, r * 1.153, c, f);
+              if (k !== "rift") sprite(14, x, y, z, r, r, c, f, t, 1, 0.016, t);
+            } else {
+              let g = sqrt(t),
+                radius = r * (0.47 + 0.53 * g);
+              sprite(13, x, y, z, radius, radius, c, f, 0.671 * t, 1, 0.01, t);
+              sprite(14, x, y + 0.041, z, radius, radius, c, f, t * 1.12, 1, 0.012, t);
+              if (k === "solar") {
+                for (let j = 0; j < 6; j++) {
+                  let a = (j * T) / 6;
+                  sprite(
+                    8,
+                    x + 1.33 * g * cos(a),
+                    y + 0.96,
+                    z + 1.33 * g * sin(a),
+                    0.352,
+                    2.33,
+                    c,
+                    0.71 * f,
+                    -0.43 * cos(a),
+                    0,
+                    0.012,
+                    t,
+                  );
+                }
+              }
+            }
+          }
+        }
+        function tintSpin(t) {
+          return t * 0.78;
+        }
+
+        function spiritButton(slim, touch, bot) {
+          const x = slim ? U - 55 : U - 355,
+            y = slim ? bot - 94 : bot,
+            r = slim ? 35 : touch ? 39 : 36;
+          let d = duel,
+            v = d.focus * 0.01,
+            ready = v >= 1;
+          const hot = buttonAt(x, y, r * 2 + 9, r * 2 + 10, unleash);
+          const c = ready ? honey : 0x78eee2;
+          if (ready) {
+            const v = gentle ? 0 : (clock * 1.46) % 1;
+            disk(x, y, r + 5, ether, 0.18);
+            arc(x, y, r + 4 + 9 * v, 0, T, 1.94, honey, 0.83 * (1 - v), 44);
+          }
+          disk(x, y, r + 2, black, 0.92);
+          disk(x, y, r - 2, hot ? 0x96502e : ready ? 0x176559 : 0x143236, 0.984, 0x091924);
+          arc(x, y, r - 1, -PI * 0.5, 1.5 * PI, 1.32, 0x486463, 0.966, 46);
+          if (v > 0) arc(x, y, r - 1, -PI * 0.5, -PI * 0.5 + T * v, 3.31, c, 1, 49);
+          for (let i of [-1, 1]) {
+            const k = 0.033 * r;
+            let ear = [0, -9, 7, -10, 17, -20, 14, -3, 17, 1, 9, 4, 0, 12];
+            poly(
+              x,
+              y - 2,
+              ear.map((p, j) => p * k * (j % 2 ? 1 : i)),
+              ready ? ivory : 0xb6ebdb,
+            );
+            poly(
+              x,
+              y - 2,
+              [9, -10, 15, -15, 12, -6].map((p, j) => p * k * (j % 2 ? 1 : i)),
+              0xbe4524,
+            );
+            poly(
+              x,
+              y - 2,
+              [2, 0, 12, -4, 8, 1, 4, 2].map((p, j) => p * k * (j % 2 ? 1 : i)),
+              0x0d343c,
+            );
+          }
+          jewel(x, y - 8, 3.23, 0xb13213);
+          jewel(x, y + 7, 2.65, black);
+          if (ready) print("READY", x, y + 19, 8.43, honey);
+          else print(d.spirit ? "FOX" : Math.floor(d.focus), x, y + 18, 9.68, ether);
+          print(touch ? "FOX" : "R", x, y + r + 14, touch ? 9.68 : 10.3, c, 1, 0, 1.83, 4.1);
+          if ((hot && !touch) || d.ready > 0) {
+            let w = slim ? 162 : 181;
+            let X = slim ? x - w * 0.5 - 41 : x,
+              Y = slim ? y : y - r - 27;
+            brush(X, Y, w, 35, inkUI, 0.97);
+            print(ready ? (touch ? "TAP FOX" : "R  /  NINE TAILS") : "HIT TO CHARGE", X, Y, 10.88, c);
+          }
+        }
+        function encounterHud(slim, touch) {
+          const d = duel,
+            base = slim ? 149 : 102,
+            mid = U / 2;
+          let chiefUnit = chief(),
+            s = d.seal;
+          if (phase === "play") {
+            if (chiefUnit) {
+              let e = chiefUnit,
+                ratio = clamp(e.hp / e.maxhp),
+                w = slim ? 272 : 343;
+              let hue = e.broken > 0 ? ice : e.rage ? 0xff7128 : 0xea3956;
+              let b = base;
+              brush(mid, b, w + 66, 55, black, 0.934, -0.62);
+              let title = rankName(e),
+                u = mid - w * 0.5;
+              if (e.broken > 0) title += "  /  BROKEN";
+              else if (e.rage) title += "  /  RAGE";
+              let h = min(slim ? 12 : 14, (w - 70) / labelWidth(title, 1, 4, 1));
+              serif(title, u + 9, b - 9, h, e.broken > 0 ? ice : ivory, 1, 1, 4);
+              print(Math.ceil(e.hp), mid + w * 0.5 - 9, b - 9, slim ? 10.35 : 12, honey, 1, -1);
+              rect(mid, b + 9, w, 7.7, 0x562e34);
+              const lag = clamp((e.trailing || e.hp) / e.maxhp);
+              rect(u + 0.5 * w * lag, b + 9.1, w * lag, 6.3, 0xffdea2);
+              rect(u + 0.5 * w * ratio, b + 9.1, w * ratio, 6.3, hue, 1, e.broken > 0 ? 0x427cad : 0xac182c);
+              for (let i = 1; i < 10; i++) rect(u + i * 0.1 * w, b + 9, 1.5, i === 5 ? 9 : 4.2, black, 0.79);
+              if (!e.elite) {
+                const q = e.broken > 0 ? e.broken / 2.18 : (e.poise || 0) * 0.01;
+                rect(mid, b + 16, w, 1.84, 0x51483f);
+                rect(u + w * q * 0.5, b + 16, w * q, 2.47, e.broken > 0 ? ice : honey);
+              }
+              for (let i of [-1, 1]) jewel(mid + i * (w * 0.5 + 6), b + 9, 4.8, honey);
+            }
+            if (s) {
+              let near = insideSign(s, hero);
+              const hot = s.age >= s.duration - s.parry;
+              let v = s.age / s.duration;
+              let msg = near
+                ? hot && hero.spinCD <= 0
+                  ? "SPIN NOW"
+                  : s.kind === 1
+                    ? "ENTER THE EYE"
+                    : "LEAVE THE RED"
+                : s.kind === 1
+                  ? "SAFE EYE"
+                  : "CLEAR";
+              if (near && !hot && hero.spinCD <= 0 && s.kind !== 1) msg = "DODGE OR SPIN ON GOLD";
+              if (near && hot && hero.spinCD <= 0 && !touch) msg = "SPACE   /   COUNTER";
+              if (near && hot && hero.spinCD > 0 && hero.dashCD <= 0)
+                msg = touch ? "DASH NOW" : "SHIFT   /   DODGE";
+              let col = !near ? ether : hot ? 0xffdc71 : 0xffb493;
+              let y = base + (chiefUnit ? 50 : 9),
+                h = slim ? 10.03 : 11.12,
+                w = max(157, labelWidth(msg, h, 4.4) + 46);
+              brush(mid, y, w, 36, near ? (hot ? 0x733309 : 0x691321) : 0x0e3432, 0.97);
+              print(msg, mid, y - 1, h, col, 1, 0, 1.72, 4.4);
+              rect(mid, y + 14, w - 34, 2, black);
+              rect(mid - 0.5 * (w - 34) * (1 - v), y + 14, (w - 34) * v, 2.37, col);
+              let spinX = U - (slim ? 137 : 159),
+                bot = V - (touch ? (slim ? 77 : 81) : 72);
+              if (near && hot && hero.spinCD < 0.01) {
+                arc(spinX, bot, (touch ? (slim ? 37 : 42) : 36) + 1, 0, T, 3.7, honey, 1, 44);
+                arc(spinX, bot, (touch ? (slim ? 37 : 42) : 36) + 6, 0, T, 1.32, ivory, 0.78, 44);
+              }
+            }
+            if (d.combo >= 3 && d.comboLeft > 0) {
+              let a = clamp(d.comboLeft * 3.4),
+                c = d.combo > 17 ? honey : ivory;
+              let x = slim ? 70 : 76,
+                y = slim ? V - 182 : touch ? 173 : 113;
+              let size = (slim ? 21.8 : 26) * (1 + max(0, d.quick) * 0.819);
+              const w = slim ? 73 : 89;
+              brush(x, y, w + 32, 55, black, a * 0.69, -1.37);
+              serif(d.combo, x - 10, y - 4, size, c, a, 0, 1.23);
+              print("X", x + 23, y - 1, 11, c, a);
+              rect(x, y + 17, w, 2, black, a);
+              rect(
+                x - (1 - clamp(d.comboLeft / 2.17)) * w * 0.5,
+                y + 17,
+                w * clamp(d.comboLeft / 2.17),
+                2.12,
+                d.combo >= 12 ? honey : ether,
+                a,
+              );
+            }
+          }
+          if (d.show > 0 && !s && phase === "play") {
+            let y = base + (chiefUnit ? 54 : 3),
+              h = slim ? 13.6 : 16.48;
+            const a = min(clamp(d.show * 6), clamp((d.callout - d.show) * 22));
+            brush(mid, y, labelWidth(d.notice, h, 4, 1) + 79, 44, inkUI, a * 0.96, -1.99);
+            serif(d.notice, mid, y, h, d.color, a, 0, 4);
+          }
+          if (phase === "play" || phase === "clear") {
+            for (let b of d.digits) {
+              const t = b.t / b.l,
+                f = 1 - (1 - t) ** 3;
+              let [x, y] = proj(b.x, b.y, b.z);
+              let k = slim ? 0.82 : 1;
+              x += b.side * (18 + 23 * f) * k;
+              y -= k * (18 + 44 * f - 15 * t * t);
+              let size = k * (b.type ? 16.56 : 12.23) * (1 + 0.41 * sin(PI * min(1, t * 3.74)));
+              let col = [ivory, honey, ether][b.type],
+                opacity = clamp((1 - t) * 3.97);
+              let str = String(b.n);
+              print(str, x, y + 1.76, size, 0x170d19, opacity, 0, 2.68, 1.89);
+              print(str, x, y, size, col, opacity, 0, 2.01, 1.89);
+            }
+          }
+        }
+
         function damage(e, n, col, knock = 0) {
           if (e.hp <= 0) return;
+          if (e.broken > 0) n *= 1.63;
+          if (e.kind === 3 && !e.elite && e.broken <= 0 && knock > 0)
+            breakGuard(e, knock >= 1.3 ? 24 : knock >= 0.19 ? 8 : 2);
           e.hp -= n;
           e.hit = 1;
           if (e.hp <= 0) {
             kills++;
             defeated++;
-            drop(e, [1, 1, 2, 12][e.kind]);
+            drop(e, e.elite ? 5 : [1, 1, 2, 12][e.kind]);
             burst(e.x, e.size * 0.59, e.z, col, e.kind == 3 ? 48 : 9, e.kind == 3 ? 2.25 : 1);
             if (e.kind == 3) {
+              if (duel.seal?.source === e) duel.seal = null;
+              charge(e.elite ? 16 : 25);
+              artBurst(e.x, e.z, 3.52, honey);
+              beatStop(0.069, 0.881);
               shake = 0.219;
               thump();
               song([330, 494, 659]);
-              label(e.x, 2.4, e.z, "ONI SLAIN", 0xffdf91, 21);
+              callout(e.elite ? "HERALD SLAIN" : "ONI SLAIN", honey, 1.16);
             }
           } else {
             e.s -= knock * (e.kind == 3 ? 0.24 : e.kind == 2 ? 0.59 : 1);
@@ -4289,16 +5456,23 @@ void main(){
         function slash(p, a, r, life, c, delay = 0) {
           events.push({ k: 6, x: p.x, z: p.z, y: 0.61, r, c, a, t: -delay, d: life });
         }
-        function cast(which) {
+        function cast(which, placed = null) {
           if (phase != "play" || paused) {
             if (phase == "ready") say("START A WAVE TO CAST");
             return;
           }
           let p = hero;
           if (which == 0) {
-            if (p.spinCD > 0) return;
+            if (p.spinCD > 0) {
+              if (p.spinCD < 0.159) duel.early = 0.17;
+              return;
+            }
+            duel.early = 0;
             p.spinCD = 5 * haste;
             p.spin = 0.52;
+            const s = duel.seal;
+            const perfect = s && s.duration - s.age <= s.parry && insideSign(s, p);
+            if (perfect) resolveSign(s);
             p.cd = 0.28;
             shake = 0.142;
             hiss(0.38, 1.9);
@@ -4307,7 +5481,31 @@ void main(){
               slash(p, j * 1.83, 3.91 + j * 0.26, 0.43, j % 2 ? 0xffd583 : 0x7cffe9, j * 0.058);
             hitWave(p.x, p.z, 4.63);
             burst(p.x, 0.5, p.z, cyan, 21, 1.84);
-            for (let e of foes) if (dist(e, p) < 4.04 + e.size * 0.38) damage(e, 64 * strength, cyan, 1.65);
+            let count = 0,
+              shatter = 0;
+            for (let e of foes)
+              if (e.hp > 0 && dist(e, p) < 4.04 + e.size * 0.38) {
+                const frozen = e.slow > 0;
+                const n = round((frozen ? 114 : 63) * strength);
+                if (frozen) {
+                  shatter++;
+                  burst(e.x, 0.73, e.z, ice, 9, 1.53);
+                  e.slow = 0;
+                }
+                if (count++ === 0 || e.kind === 3) {
+                  damageDigit(e, n, frozen ? 2 : 1);
+                  hitGlint(e, ice, 0.99);
+                }
+                damage(e, n, cyan, 1.65);
+              }
+            if (count) {
+              chainGain(count);
+              charge(min(17, 4 + count * 2));
+              if (shatter && !duel.seal) callout("SHATTER  X" + shatter, ice);
+              beatStop(0.026, 0.72);
+            }
+            artBurst(hero.x, hero.z, 4.24, ether, "vortex", 0.644);
+            if (perfect) callout("PERFECT COUNTER", ether, 1.27);
           } else {
             if (p.q > 0) return;
             let best,
@@ -4326,6 +5524,8 @@ void main(){
               return;
             }
             p.q = 12 * haste;
+            if (placed) best = placed;
+            else if (duel.prey?.hp > 0) best = duel.prey;
             let x = best.x,
               z = best.z;
             for (let j = 0; j < 3; j++)
@@ -4345,7 +5545,18 @@ void main(){
           if (tx !== undefined) target = limitArena(tx, tz);
           else {
             let { x, z } = controller();
-            if (!x && !z && walkTo) target = walkTo;
+            if (!x && !z && duel.seal && insideSign(duel.seal, p)) {
+              const s = duel.seal;
+              let pts = [
+                lanePoint(p.s - 4.65, 0),
+                lanePoint(p.s + 4.65, 0),
+                lanePoint(p.s - 3.62, -0.6),
+                lanePoint(p.s + 3.62, 0.6),
+              ];
+              if (s.kind === 1) pts.unshift(lanePoint(s.marks[0].s, 0));
+              target =
+                pts.find((a) => !insideSign(s, a)) || pts.sort((a, b) => abs(b.s - p.s) - abs(a.s - p.s))[0];
+            } else if (!x && !z && walkTo) target = walkTo;
             else {
               if (!x && !z) {
                 x = sin(p.a);
@@ -4374,6 +5585,12 @@ void main(){
             prev = v;
           }
           if (arc[44] < 0.15) return false;
+          duel.dodge = 0.34;
+          if (duel.seal && insideSign(duel.seal, p)) duel.seal.dodge = true;
+          if (phase === "play") {
+            artBurst(p.x, p.z, 1.116, ice, "nova", 0.285);
+            tone(425, 107, 0.16, 0.11, "triangle");
+          }
           p.dash = { s: p.s, l: p.l, end, d: 0.094 + 0.026 * arc[44], arc, j: 1, t: 0, seen: new Set() };
           p.dashCD = phase === "play" ? 2.48 * haste : 0.56;
           p.a = atan2(end.x - p.x, end.z - p.z);
@@ -4479,7 +5696,10 @@ void main(){
               for (let e of foes) {
                 if (e.hp <= 0 || d.seen.has(e) || near(e) > 0.74 + 0.32 * e.size) continue;
                 d.seen.add(e);
-                damage(e, 18 * strength, cyan, 0.22);
+                if (d.seen.size === 1) hitGlint(e, ice, 0.98);
+                if (d.seen.size <= 7) charge(2.84);
+                chainGain();
+                damage(e, 22 * strength, cyan, 0.22);
               }
             for (let c of loot) if (near(c) < 2.74) c.fly = true;
             const step = sqrt(len);
@@ -4496,7 +5716,9 @@ void main(){
             if (d.seen.size >= 3) {
               p.dashCD = min(p.dashCD, 0.424);
               p.spinCD = max(0, p.spinCD - 1.33);
-              label(p.x, 2.92, p.z, "DASH  X" + d.seen.size, 0xffe9b4, 13);
+              impactAudio(0.83);
+              beatStop(0.024, 0.5);
+              if (!duel.seal && duel.show <= 0) callout("DASH  X" + d.seen.size, honey, 0.67);
               hitWave(p.x, p.z, 2.19, 0xff5722);
               song([494, 740], 0.046);
               slash(p, p.a - 1.61, 2.45, 0.34, 0xff6326);
@@ -4509,6 +5731,25 @@ void main(){
           for (let i = 0; i < dashTrace.length; i++) {
             const v = dashTrace[i],
               a = 1 - v.t / 0.31;
+            if (i > 0 && i % 2 === 0) {
+              const u = dashTrace[i - 2];
+              for (let j of [-1, 1]) {
+                let spread = 0.33 * j + 0.12 * cos(13 * v.t + v.y * 2);
+                const X = cos(v.a) * spread,
+                  Z = -sin(v.a) * spread;
+                rod(
+                  u.x + X,
+                  u.y + 0.28 * j + 0.29,
+                  u.z + Z,
+                  v.x + X,
+                  v.y + 0.28 * j + 0.29,
+                  v.z + Z,
+                  0.032 * a + 0.002,
+                  j > 0 ? 0xffd389 : 0x2bfff7,
+                  10,
+                );
+              }
+            }
             const r = a * 0.4;
             sprite(1, v.x, v.y, v.z, r + 0.03, r + 0.03, 0x34d5ff, 0.25 * a, 0, 0, 0.017);
             let w = 0.27 * sin(i * 0.116 + v.t * 4);
@@ -4552,6 +5793,7 @@ void main(){
           p.spin = max(0, p.spin - dt);
           p.spinCD = max(0, p.spinCD - dt);
           p.swipe = max(0, p.swipe - dt);
+          lockOn(p);
           const dashing = !!p.dash;
           dashMotion(p, dt);
           if (!dashing) moveFox(p, dt);
@@ -4572,17 +5814,8 @@ void main(){
 
           if (phase != "play") return;
           if (p.cd <= 0 && !dashing) {
-            let victim = targets(p.x, p.z, 2.67);
-            if (victim) {
-              p.cd = 0.416;
-              p.swipe = 0.28;
-              p.a = atan2(victim.x - p.x, victim.z - p.z);
-              slash(p, p.a - PI * 0.5, dist(victim, p) + 1.12, 0.337, 0xffcf77);
-              for (let e of foes)
-                if (e.hp > 0 && dist(e, p) < 2.95 && dist(e, victim) < 1.61)
-                  damage(e, (e == victim ? 29 : 12) * strength, cyan, 0.09);
-              hiss(0.125, 0.47);
-            }
+            let v = duel.prey?.hp > 0 && dist(duel.prey, p) < 2.76 ? duel.prey : targets(p.x, p.z, 2.67);
+            if (v) swordChain(p, v);
           }
           for (let b of pads)
             if (b.lv && b.cd <= 0) {
@@ -4610,7 +5843,15 @@ void main(){
             openingExit += dt;
             if (openingExit >= 0.49) openingExit = -1;
           }
-          if (paused || styleMenu || atlas || shop || bless) return;
+          if (paused || styleMenu || atlas || shop || bless) {
+            duel.aim = null;
+            return;
+          }
+          if (duel.hold > 0) {
+            duel.hold -= dt;
+            return;
+          }
+          if (duel.after > 0 && !gentle) dt *= 0.714;
           clock += dt;
           age += dt;
           flash = max(0, flash - dt * 2.76);
@@ -4625,6 +5866,11 @@ void main(){
             updateFx(dt);
             return;
           }
+          if (duel.early > 0) {
+            duel.early -= dt;
+            if (hero.spinCD <= 0 && phase === "play") cast(0);
+          }
+          raidTick(dt);
           motion(dt);
           const yaw = hero.visualYaw ?? hero.a,
             theta = hero.a - yaw;
@@ -4632,17 +5878,7 @@ void main(){
           if (phase == "play") {
             timer += dt;
             runTime += dt;
-            beat -= dt;
-            if (beat <= 0) {
-              beat = 0.705;
-              let f = [
-                146.83, 220, 293.66, 329.63, 220, 293.66, 440, 329.63, 196, 293.66, 392, 440, 220, 329.63, 293.66,
-                220,
-              ][note++ % 16];
-              tone(f, f, 1.47, 0.064, "sine");
-              tone(2 * f, 2 * f, 0.68, 0.026, "triangle");
-              if (note % 4 == 1) tone(73, 65, 0.65, 0.15);
-            }
+            summerBeat(dt);
             while (spawned < queue.length && queue[spawned].t <= timer + 0.73) {
               let k = queue[spawned++],
                 e = enemy(k.k, k.l, bridgeS - (portrait ? 1.04 : 2.18));
@@ -4701,10 +5937,12 @@ void main(){
                     label(e.x, 1.92, e.z, "HEAL", 0x7bffc5, 11);
                   }
                 }
+                if (duel.seal?.source === e) v *= 0.66;
                 e.s += v * dt;
                 e.step += v * dt * 6.72;
                 Object.assign(e, route(e.s, e.lane + 0.072 * sin(e.step * 0.29 + e.lane * 5)));
                 if (e.s >= total) {
+                  if (duel.seal?.source === e) duel.seal = null;
                   e.hp = 0;
                   hp = max(0, hp - [9, 7, 19, 54][e.kind]);
                   flash = 1;
@@ -4781,6 +6019,10 @@ void main(){
             shots = shots.filter((s) => !s.dead);
             foes = foes.filter((e) => e.hp > 0);
             if (foes.length === 0 && spawned >= queue.length && phase == "play") {
+              duel.seal = null;
+              duel.show = 0;
+              duel.aim = null;
+              duel.prey = null;
               phase = "clear";
               age = 0;
               headline = "WAVE CLEARED";
@@ -4856,7 +6098,16 @@ void main(){
               hiss(0.23, 0.95);
               hitWave(e.x, e.z, 3.48, gold);
               burst(e.x, 0.4, e.z, fire, 26, 1.72);
-              for (let u of foes) if (dist(e, u) < 3.31) damage(u, 48, fire, 0.2);
+              for (let u of foes)
+                if (u.hp > 0 && dist(e, u) < 3.31) {
+                  let power = round(49 * strength);
+                  if (!e.first || u.kind === 3) damageDigit(u, power, 1);
+                  e.first = true;
+                  damage(u, power, fire, 0.2);
+                  chainGain();
+                }
+              if (e.first) charge(3.75);
+              artBurst(e.x, e.z, 3.42, 0xffa52a, "solar", 0.39);
             }
           }
           events = events.filter((e) => e.t < e.d);
@@ -4874,6 +6125,7 @@ void main(){
           flyCoins = flyCoins.filter((p) => p.t < 0.51);
         }
         function effects() {
+          arenaEffects();
           showTrail();
           for (let s of shots) {
             aura(s.x, s.y, s.z, 0.61, s.c, 0.86);
@@ -4900,7 +6152,7 @@ void main(){
                   prev = next;
                 }
               }
-              if (e.k == 6) sprite(6, e.x, e.y, e.z, r, r, c, 1, e.a + 0.37 * t, 1, 0.029, t);
+              if (e.k == 6) sprite(6, e.x, e.y, e.z, r, r, c, r > 3.8 ? 0.78 : 1, e.a + 0.37 * t, 1, 0.029, t);
               if (e.k == 7) {
                 let v = r * (1 - (1 - t) ** 3);
                 sprite(7, e.x, e.y, e.z, v, v, c, 1 - t, 0, 1, 0.01, t);
@@ -4928,7 +6180,7 @@ void main(){
               0.013,
             );
           }
-          if (walkTo) {
+          if (walkTo && !duel.prey) {
             const dest = walkTo;
             ring(dest.x, 0.12 + footing(dest.x, dest.z), dest.z, 0.43 + 0.074 * sin(clock * 9), cyan, 0.86);
             const len = abs(hero.s - dest.s);
@@ -6372,6 +7624,7 @@ void main(){
           let cd = [hero.dashCD || 0, hero.spinCD, hero.q][which],
             maxCD = [phase === "play" ? 2.48 * haste : 0.56, 5 * haste, 12 * haste][which];
           let hot = buttonAt(x, y, 2 * r + 8, 2 * r + 9, () => (which ? cast(which - 1) : dashTo()));
+          if (which === 2) controls[controls.length - 1].sun = true;
           let c = which === 2 ? 0xffb86a : which === 0 ? 0xffebbb : 0xbcebdd;
           disk(x, y, r + 1, black, 0.8);
           disk(x, y, r - 1, hot ? 0x853426 : 0x192928, 0.96, black);
@@ -6516,6 +7769,7 @@ void main(){
         }
         // Stage picker and tower drafting use the same antialiased glyph and line shader as the HUD.
         function openAtlas(on = true) {
+          duel.prey = null;
           atlas = on;
           selected = level;
           chooseNew = false;
@@ -6866,7 +8120,10 @@ void main(){
               starAt(u, v, 21, i < earned() ? amber : 0x564655, i < earned());
             }
           else print("WAVE " + wave + " / " + waveCount(), x, y - 52, 13, beige);
-          print(kills + " ONI DEFEATED   /   " + hp + " HP", x, y + 0.5, 11.48, beige);
+          print(kills + " ONI DEFEATED   /   " + hp + " HP", x, y - 8, 11.42, beige);
+          const stats =
+            duel.highest + " BEST CHAIN   /   " + duel.parries + " COUNTERS   /   " + duel.summons + " SUMMONS";
+          print(stats, x, y + 17, min(10.16, (w - 49) / labelWidth(stats, 1)), ether);
           button(
             x,
             y + 68,
@@ -6933,7 +8190,7 @@ void main(){
             }
           }
           for (let e of foes) {
-            if (e.kind == 3 || (e.hp < e.maxhp && e.kind == 2 && dist(e, hero) > 1.3)) {
+            if ((e.kind == 3 && e !== chief()) || (e.hp < e.maxhp && e.kind == 2 && dist(e, hero) > 1.3)) {
               let [x, y] = proj(e.x, e.size * 1.88 + 0.19, e.z);
               let w = (e.kind == 3 ? 81 : 34) * k,
                 v = e.hp / e.maxhp;
@@ -6948,7 +8205,8 @@ void main(){
             print(p.s, x, y + 1.68, p.size * k, black, a, 0, 2.26);
             print(p.s, x, y, p.size * k, p.c, a);
           }
-          if (banner > 0 || notifyTime > 0) {
+          encounterHud(slim, touch);
+          if ((banner > 0 || notifyTime > 0) && !(phase === "play" && (chief() || duel.seal || duel.show > 0))) {
             let msg = notifyTime > 0 ? notice : headline,
               h = slim ? 11.77 : 14,
               w = labelWidth(msg, h) + 66;
@@ -6995,7 +8253,15 @@ void main(){
             button(center, y, w, h, "BEGIN WAVE", buttonAt(center, y, w, h, startWave));
             if (!touch && !slim) cap(center, y + 38, "ENTER", 60, 17);
           }
-          if (nearest && nearest.lv < 3 && phase === "play" && !walkTo && money >= cost(nearest)) {
+          if (
+            !slim &&
+            nearest &&
+            nearest.lv < 3 &&
+            phase === "play" &&
+            !walkTo &&
+            money >= cost(nearest) &&
+            U > 1068
+          ) {
             let y = slim ? V - 158 : V - (phase == "ready" ? 137 : 62);
 
             let x = center,
@@ -7009,6 +8275,7 @@ void main(){
             coinIcon(x + w * 0.27 - 6, y, 8.76);
             print(cost(nearest), x + w * 0.27 + 16, y, 11.8, honey);
           }
+          if (phase === "play") spiritButton(slim, touch, bot);
           dashButton(U - (slim ? 220 : 253), bot, r, touch);
           ability(U - (slim ? 137 : 159), bot, r, 0, touch);
           ability(U - (slim ? 53 : 65), bot, r, 1, touch);
@@ -7029,13 +8296,13 @@ void main(){
           torii(x, y - h * 0.5 + 41, 20, honey);
           serif("PAUSED", x, y - h * 0.5 + 92, 22, honey);
           let guide = [
-            touch ? "USE THE STICK OR TAP THE ROAD" : "WASD OR CLICK THE ROAD",
-            "YOUR FOX ATTACKS NEARBY ONI",
-            "COLLECT GOLD FROM FALLEN ONI",
+            touch ? "DRAG TO MOVE   /   TAP ONI TO TRACK" : "WASD TO MOVE   /   CLICK ONI TO TRACK",
+            "RED ZONES DAMAGE THE SHRINE",
+            touch ? "SPIN ON GOLD TO COUNTER" : "SPACE ON GOLD TO COUNTER",
             touch ? "TAP A PAD TO BUILD OR UPGRADE" : "CLICK A PAD OR USE F NEAR IT",
             touch ? "DASH THROUGH 3 FOR FAST RECHARGE" : "SHIFT   /   DASH THROUGH 3 TO RECHARGE",
-            touch ? "SPIN   /   STRIKE NEARBY ONI" : "SPACE   /   WHIRLWIND",
-            touch ? "SUN   /   STRIKE A CROWD" : "Q   /   SUN STRIKE",
+            touch ? "HIT ONI TO CHARGE THE FOX BUTTON" : "R   /   SUMMON NINE TAILS AT FULL SPIRIT",
+            touch ? "TAP SUN OR DRAG TO AIM" : "Q   /   SUN STRIKE AT CURSOR OR CROWD",
             touch ? "FAN   /   CHANGE STYLE" : "T   /   STYLE     L   /   LEVELS",
           ];
           guide.forEach((s, i) =>
@@ -7162,6 +8429,7 @@ void main(){
         }
 
         function releaseGameInput() {
+          duel.prey = null;
           joystick = walkTo = null;
           keys = {};
           pointerX = pointerY = -300;
@@ -7172,7 +8440,9 @@ void main(){
         let lastGroundTap = -1e4,
           groundPoint = { x: 0, z: 0 };
         function walkOrDash(x, y) {
-          walk(x, y);
+          const unit = onEnemy(x, y);
+          if (unit) markEnemy(unit);
+          else walk(x, y);
           const now = performance.now();
           if (walkTo && now - lastGroundTap < 315 && dist(walkTo, groundPoint) < 1.17) {
             dashTo(walkTo.x, walkTo.z);
@@ -7638,6 +8908,7 @@ void main(){
         }
         function pause() {
           if (opening || phase == "win" || phase == "loss") return;
+          duel.prey = null;
           paused = !paused;
           joystick = walkTo = null;
           keys = {};
@@ -7645,7 +8916,8 @@ void main(){
           else audioStart();
         }
         function walk(x, y) {
-          walkTo = limitArena((x - U / 2) / scale + cx, (y - V / 2) / (scale * S) + cz);
+          duel.prey = null;
+          walkTo = unproject(x, y);
         }
         canvas.oncontextmenu = (e) => e.preventDefault();
         function loc(e) {
@@ -7662,6 +8934,11 @@ void main(){
           if (startStick(e)) return;
           let b = targetAt(pointerX, pointerY);
           if (b) {
+            if (b.sun && phase === "play" && hero.q <= 0 && !duel.aim) {
+              canvas.setPointerCapture(e.pointerId);
+              duel.aim = { id: e.pointerId, x: pointerX, y: pointerY };
+              return;
+            }
             b.fn();
             return;
           }
@@ -7672,6 +8949,11 @@ void main(){
         });
         canvas.addEventListener("pointermove", (e) => {
           loc(e);
+          if (duel.aim?.id === e.pointerId) {
+            const a = duel.aim;
+            a.target = hypot(pointerX - a.x, pointerY - a.y) > 24 ? unproject(pointerX, pointerY) : null;
+            return;
+          }
           canvas.style.cursor = targetAt(pointerX, pointerY) ? "pointer" : "default";
           if (joystick && e.pointerId == joystick.id) {
             joystick.x = pointerX;
@@ -7685,12 +8967,19 @@ void main(){
             if (!joystick.drag && !joystick.fixed) walkOrDash(pointerX, pointerY);
             joystick = null;
           }
+          if (duel.aim?.id === e.pointerId) {
+            const a = duel.aim;
+            duel.aim = null;
+            if (!shop && !paused && !bless && !atlas && !styleMenu && phase === "play") cast(1, a.target);
+          }
           if (e.pointerType == "touch") pointerX = pointerY = -300;
         });
         canvas.addEventListener("lostpointercapture", (e) => {
+          if (duel.aim?.id === e.pointerId) duel.aim = null;
           if (joystick?.id === e.pointerId) joystick = null;
         });
         canvas.addEventListener("pointercancel", (e) => {
+          if (duel.aim?.id === e.pointerId) duel.aim = null;
           if (joystick?.id == e.pointerId) joystick = null;
         });
         addEventListener("keydown", (e) => {
@@ -7767,7 +9056,8 @@ void main(){
           }
           if (k == "Enter") startWave();
           if (k == "Space") cast(0);
-          if (k == "KeyQ") cast(1);
+          if (k == "KeyQ") cast(1, onEnemy(pointerX, pointerY));
+          if (k === "KeyR") unleash();
           if (k === "ShiftLeft" || k === "ShiftRight") dashTo();
           if (k == "KeyF" && nearest) choosePad(nearest);
         });
@@ -7803,6 +9093,7 @@ void main(){
             titleScreen();
             return;
           }
+          manageCamera();
           driftX = (sin(clock * 171) * shake) / viewW;
           driftY = (sin(clock * 199) * shake) / viewH;
           season();
