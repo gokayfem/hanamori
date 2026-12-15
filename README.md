@@ -1,6 +1,6 @@
 # Hanamori
 
-[Play in your browser](https://gokayfem.github.io/hanamori/)
+[Play in your browser](https://gokayfem.github.io/hanamori/) · [Watch the gameplay trailer](https://gokayfem.github.io/hanamori/demo/)
 
 Protect six mountain shrines across 24 waves. Gather gold, raise Ember, Frost and Storm towers, then defend the road yourself. Hit at least three enemies in one dash to recharge it faster.
 
@@ -19,3 +19,8 @@ Protect six mountain shrines across 24 waves. Gather gold, raise Ember, Frost an
 Use a current browser with WebGL 2 enabled. The game is self-contained in `index.html` and runs offline. Stage stars and your selected art style are stored in this browser.
 
 Graphics use WebGL 2 and GLSL ES. Shader studies by [gokayfem/shader-skills](https://github.com/gokayfem/shader-skills) and [gokayfem/glsl-studies](https://github.com/gokayfem/glsl-studies). The shader and typeface notices are included in the game file.
+
+
+## Gameplay trailer
+
+The 68-second trailer was recorded in the game engine with scripted inputs, slow motion and camera moves. Use the chapters to jump to skills at 0:06, art styles at 0:22, touch controls at 0:42 or the final boss at 0:52. The player serves a 720p60 or 1080p60 video. The game loads independently of the trailer.

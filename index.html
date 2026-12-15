@@ -14,6 +14,13 @@
       content="Protect six mountain shrines as a fox guardian in a browser game with ten switchable shader styles. Play on a touchscreen or keyboard."
     />
     <title>Hanamori • The Mountain Shrines</title>
+    <meta property="og:title" content="Hanamori • Shrine Defense" />
+    <meta
+      property="og:description"
+      content="Defend six shrines as a fox guardian. Play on mobile or desktop and switch between ten GLSL art styles."
+    />
+    <meta property="og:image" content="https://gokayfem.github.io/hanamori/cover.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
     <style>
       * {
         margin: 0;
@@ -7587,6 +7594,17 @@ void main(){
             const col = mobile ? ivory : inkUI;
             brush(u, m, 116, 35, mobile ? 0x0c1e24 : 0xf6e6c9, hot ? 0.93 : 0.8);
             print(label, u, m, 10.46, hot ? peach : col, 1, 0, 1.75, 7);
+          }
+
+          if (location.protocol.startsWith("http") && !atlas) {
+            const u = x,
+              v = m + 47;
+            const hot = buttonAt(u, v, 168, 43, () => {
+              location.href = new URL("./demo/", location.href).href;
+            });
+            brush(u, v, 159, 35, hot ? 0xb6301c : inkUI, 0.965, -0.4);
+            poly(u - 58, v, [-3, -6.1, 6.4, 0, -3, 6.1], hot ? ivory : honey);
+            print("WATCH DEMO", u + 9, v, 9.37, ivory, 1, 0, 1.75, 5.18);
           }
 
           if (atlas) {

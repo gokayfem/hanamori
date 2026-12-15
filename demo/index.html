@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hanamori • Gameplay Trailer</title>
+<meta name="theme-color" content="#101a1d">
+<meta name="description" content="A minute on the mountain road. See the three guardian skills, ten shader styles, touch controls and final boss in Hanamori.">
+<meta property="og:title" content="Hanamori • Gameplay Trailer">
+<meta property="og:image" content="https://gokayfem.github.io/hanamori/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{min-height:100vh;min-height:100dvh;display:grid;align-content:center;margin:0;background:radial-gradient(ellipse at top,#213237,#0e1719 69%);color:#fcf2d9;font-family:system-ui,-apple-system,sans-serif}
+main{width:min(94vw,1500px,calc((100dvh - 148px)*16/9));margin:0 auto;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:75px}
+a{color:inherit;text-decoration:none}
+.title{font-size:clamp(18px,2vw,26px);letter-spacing:.16em;font-weight:400;font-family:Georgia,serif}
+.play{font-weight:700;text-transform:uppercase;background:#ab2e1f;padding:13px 24px;font-size:12px;letter-spacing:.13em;clip-path:polygon(3% 1%,99% 0,97% 13%,100% 9%,98% 90%,99% 98%,2% 100%,0 96%,1% 84%,0% 79%);white-space:nowrap}
+.play:hover{background:#c53a23}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:none}
+.screen{position:relative;isolation:isolate;aspect-ratio:16/9;background:#101a1d;box-shadow:0 12px 55px #060a0c69}
+video{display:block;width:100%;height:100%;background:#000}
+#start{position:absolute;inset:0;z-index:1;width:100%;height:100%;background:#101a1d url(../cover.jpg) center center/cover}
+#start span{position:absolute;display:flex;align-items:center;justify-content:center;gap:.75em;left:26.2%;top:64%;transform:translate(-50%,-50%);padding:1em 1.66em;background:#a8301d;color:#fff4df;font-weight:650;text-transform:uppercase;letter-spacing:.12em;font-size:clamp(9px,1vw,16px);white-space:nowrap}
+#start:hover span{background:#cd3820}
+#start span:before{content:"";width:0;height:0;border-top:.5em solid transparent;border-bottom:.5em solid transparent;border-left:.75em solid currentColor}
+#start span:after{content:"1:08";font-variant-numeric:tabular-nums;font-size:.86em;opacity:.83;letter-spacing:.04em;padding-left:.55em;border-left:1px solid #ffffff66}
+nav{height:70px;gap:0}
+nav button{display:flex;align-items:center;gap:11px;padding:10px 4px;min-height:44px;font-size:clamp(11px,1.1vw,15px);font-weight:590;letter-spacing:.05em}
+time{font-variant-numeric:tabular-nums;color:#ebba78;font-weight:500;font-size:.92em}
+nav button:hover,nav button.active{color:#ffb261}
+nav i{display:block;background:#e3c89d38;flex-grow:1;margin:0 2vw;height:1px}
+:focus-visible{outline:2px solid #ffb261;outline-offset:2px}
+@media(max-width:690px) and (orientation:portrait){
+ main{width:100vw}
+ header{padding:0 5vw;height:78px}
+ .play{padding:13px 17px;font-size:11px}
+ #start span{font-size:2.3vw;padding:.9em 1.38em}
+ nav{display:grid;grid-template-columns:repeat(2,1fr);gap:0 8vw;height:auto;padding:13px 6vw 0}
+ nav button{border-bottom:1px solid #e3c89d38;font-size:13px;min-height:55px}
+ nav i{display:none}
+}
+@media(orientation:landscape) and (max-height:560px){
+ main{width:min(100vw,calc(100dvh * 16/9));display:flex;flex-direction:column;justify-content:center;height:100dvh}
+ .screen{width:100%}
+ header{position:fixed;top:0;right:env(safe-area-inset-right);height:44px;z-index:2}
+ .title,nav{display:none}.play{font-size:10px;padding:10px 13px}
+ .playing header{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<header><a href="../" class="title">HANAMORI</a><a class="play" href="../">Play game</a></header>
+<div class="screen">
+<video id="film" controls playsinline poster="../cover.jpg" preload="metadata" aria-label="Hanamori gameplay trailer">
+<source media="(max-width: 960px), (pointer: coarse)" src="mobile.mp4" type="video/mp4">
+<source src="hanamori.mp4" type="video/mp4">
+<a href="hanamori.mp4">Watch the MP4</a>
+</video>
+<button id="start" hidden aria-label="Play the 68 second trailer"><span>Watch demo</span></button>
+</div>
+<nav aria-label="Jump to a scene">
+<button data-t="6"><time>00:06</time>Skills</button><i></i>
+<button data-t="22"><time>00:22</time>Art styles</button><i></i>
+<button data-t="42"><time>00:42</time>Touch</button><i></i>
+<button data-t="52"><time>00:52</time>Final boss</button>
+</nav>
+</main>
+<script>
+const film=document.getElementById('film'),start=document.getElementById('start'),chapters=[...document.querySelectorAll('nav button')]
+film.controls=false
+start.hidden=false
+async function watch(at) {
+  start.hidden=true
+  film.controls=true
+  if(at!==undefined)film.currentTime=at
+  try{await film.play()}catch{film.controls=true}
+}
+start.onclick=()=>watch(0)
+for(const chapter of chapters)chapter.onclick=()=>watch(+chapter.dataset.t)
+film.ontimeupdate=()=>{
+  for(let j=0;j<chapters.length;j++)chapters[j].classList.toggle('active',film.currentTime>=+chapters[j].dataset.t&&film.currentTime<(Number(chapters[j+1]?.dataset.t)||68))
+}
+film.onplay=()=>document.body.classList.add('playing')
+film.onpause=()=>document.body.classList.remove('playing')
+film.onended=()=>{start.hidden=false;film.controls=false}
+film.onerror=()=>{start.hidden=true;film.controls=true}
+</script>
+</body>
+</html>
